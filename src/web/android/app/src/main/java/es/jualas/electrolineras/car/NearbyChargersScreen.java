@@ -16,6 +16,7 @@ import androidx.car.app.CarContext;
 import androidx.car.app.Screen;
 import androidx.car.app.model.Action;
 import androidx.car.app.model.ActionStrip;
+import androidx.car.app.model.CarColor;
 import androidx.car.app.model.CarLocation;
 import androidx.car.app.model.Distance;
 import androidx.car.app.model.DistanceSpan;
@@ -195,7 +196,10 @@ public final class NearbyChargersScreen extends Screen {
                 Spanned.SPAN_INCLUSIVE_INCLUSIVE);
 
         Place place = new Place.Builder(CarLocation.create(station.lat, station.lon))
-                .setMarker(new PlaceMarker.Builder().build())
+                .setMarker(
+                        new PlaceMarker.Builder()
+                                .setColor(markerColorForStatus(station.dynamicStatus))
+                                .build())
                 .build();
 
         return new Row.Builder()
@@ -302,23 +306,43 @@ public final class NearbyChargersScreen extends Screen {
         return best;
     }
 
-    @Nullable
+    @NonNull
     private static String formatDynamicStatus(@Nullable String status) {
-        if (status == null) {
-            return null;
+        if (status == null || status.trim().isEmpty()) {
+            return "Sin telemetría";
         }
-        switch (status.toUpperCase(Locale.US)) {
+        switch (status.trim().toUpperCase(Locale.US)) {
             case "AVAILABLE":
-                return "Disponible";
+                return "Libre";
             case "CHARGING":
                 return "Ocupado";
             case "RESERVED":
                 return "Reservado";
             case "OUTOFORDER":
             case "INOPERATIVE":
-                return "Averiado";
+            case "REMOVED":
+            case "OUTOFSERVICE":
+                return "AVERIADO";
             default:
-                return null;
+                return "Sin telemetría";
+        }
+    }
+
+    @NonNull
+    private static CarColor markerColorForStatus(@Nullable String status) {
+        if (status == null || status.trim().isEmpty()) {
+            return CarColor.YELLOW;
+        }
+        switch (status.trim().toUpperCase(Locale.US)) {
+            case "AVAILABLE":
+                return CarColor.GREEN;
+            case "OUTOFORDER":
+            case "INOPERATIVE":
+            case "REMOVED":
+            case "OUTOFSERVICE":
+                return CarColor.RED;
+            default:
+                return CarColor.YELLOW;
         }
     }
 }

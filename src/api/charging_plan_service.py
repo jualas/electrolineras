@@ -638,6 +638,16 @@ def build_charging_plan(
                 f"Parada {planned.order} ({stop_name}): zona aislada sin otro cargador rápido "
                 f"en {report.isolation_radius_km:.0f} km — verifica estado y reseñas antes de salir."
             )
+        elif report.reve_status is None:
+            extra_warnings.append(
+                f"Parada {planned.order} ({stop_name}): sin telemetría REVE en vivo — "
+                "pulsa 'Verificar Google' antes de apurar batería."
+            )
+        elif report.reve_age_minutes is not None and report.reve_age_minutes > 60:
+            extra_warnings.append(
+                f"Parada {planned.order} ({stop_name}): estado REVE antiguo "
+                f"(hace ~{int(report.reve_age_minutes)} min) — conviene verificar en vivo."
+            )
 
     if extra_warnings:
         computation = replace(

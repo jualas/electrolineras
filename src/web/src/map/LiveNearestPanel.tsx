@@ -4,8 +4,14 @@ import { formatDistanceKm } from '../api/nearby'
 import { stationLabel } from '../api/route'
 import type { Station } from '../api/types'
 import { StationNavActions } from '../components/navigation/StationNavActions'
+import { StationReliabilityBadge } from '../components/StationReliabilityBadge'
 import type { LiveNearestStatus } from '../hooks/useLiveNearestCharger'
 import { ConnectorChips } from '../stations/ConnectorChips'
+import {
+  dynamicStatusClassName,
+  formatDynamicAge,
+  formatDynamicStatusLabel,
+} from '../stations/dynamicDisplay'
 
 type LiveNearestPanelProps = {
   active: boolean
@@ -95,9 +101,32 @@ export function LiveNearestPanel({
             {station.max_power_kw.toFixed(0)} kW
             {distLabel ? ` · a ${distLabel}` : ''}
           </p>
+          <p className="station-dynamic">
+            {station.dynamic_status ? (
+              <span
+                className={`station-dynamic__status ${dynamicStatusClassName(station.dynamic_status)}`}
+              >
+                {formatDynamicStatusLabel(station.dynamic_status)}
+              </span>
+            ) : (
+              <span className="station-dynamic__status station-dynamic__status--unknown">
+                Sin confirmación en vivo
+              </span>
+            )}
+            {(() => {
+              const age = formatDynamicAge(station.dynamic_updated_at)
+              return age ? (
+                <span className={`station-popup__age${age.stale ? ' station-popup__age--stale' : ''}`}>
+                  · {age.label}
+                </span>
+              ) : null
+            })()}
+          </p>
           <ConnectorChips connectors={station.connectors} />
         </button>
       )}
+
+      {station && <StationReliabilityBadge key={station.id} stationId={station.id} />}
 
       {station && (
         <StationNavActions

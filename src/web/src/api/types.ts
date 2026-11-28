@@ -423,3 +423,32 @@ export type AuthSessionResponse = {
   login_enabled: boolean
   username?: string | null
 }
+
+export type GooglePlacesChargerItem = {
+  place_id: string
+  display_name: string
+  lat: number
+  lon: number
+  distance_m: number
+  distance_km: number
+  address?: string | null
+  business_status?: string | null
+  google_maps_uri?: string | null
+  rating?: number | null
+  user_rating_count?: number | null
+  total_connectors?: number | null
+  available_count?: number | null
+  out_of_service_count?: number | null
+  max_charge_rate_kw?: number | null
+  availability_last_update?: string | null
+  matched_local_station_id?: string | null
+}
+
+export type GooglePlacesAreaResponse = {
+  configured: boolean
+  reference: LatLon
+  radius_m: number
+  total_google: number
+  deduped_local_count: number
+  results: GooglePlacesChargerItem[]
+}

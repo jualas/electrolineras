@@ -53,6 +53,7 @@ public final class CarApiClient {
                 .appendQueryParameter("radius_m", String.valueOf(radiusMeters))
                 .appendQueryParameter("min_kw", String.format(Locale.US, "%.1f", minKw))
                 .appendQueryParameter("public_open_only", "true")
+                .appendQueryParameter("exclude_inactive", "true")
                 .appendQueryParameter("limit", String.valueOf(limit));
 
         Double maxKw = prefs.getMaxKw();
@@ -176,7 +177,9 @@ public final class CarApiClient {
                     obj.optDouble("isolation_radius_km", 50.0),
                     obj.isNull("backup_station_km") ? null : obj.optDouble("backup_station_km"),
                     optNullableString(obj, "backup_station_label"),
+                    obj.isNull("reve_age_minutes") ? null : obj.optDouble("reve_age_minutes"),
                     obj.optBoolean("google_matched", false),
+                    optNullableString(obj, "google_status"),
                     obj.isNull("google_available_count") ? null : obj.optInt("google_available_count"),
                     obj.isNull("google_total_connectors") ? null : obj.optInt("google_total_connectors"),
                     obj.isNull("google_out_of_service_count") ? null : obj.optInt("google_out_of_service_count"));

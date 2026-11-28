@@ -18,6 +18,17 @@ export type ClusteredStationItem =
     }
 
 const DEFAULT_STATION_COLOR = '#0d7ea6'
+const INACTIVE_STATION_COLOR = '#7f1d1d'
+
+const INACTIVE_STATUS_SET = new Set(['OUTOFORDER', 'INOPERATIVE', 'REMOVED', 'OUTOFSERVICE'])
+
+export function isInactiveStationProperties(properties: Record<string, unknown>): boolean {
+  const raw = properties.dynamic_status
+  if (typeof raw !== 'string') {
+    return false
+  }
+  return INACTIVE_STATUS_SET.has(raw.trim().toUpperCase())
+}
 
 export function stationMarkerColor(properties: Record<string, unknown>, selectedPlannedOrder?: number | null): string {
   const plannedOrder = properties.planned_stop_order
@@ -28,6 +39,10 @@ export function stationMarkerColor(properties: Record<string, unknown>, selected
     return '#2563eb'
   }
 
+  if (isInactiveStationProperties(properties)) {
+    return INACTIVE_STATION_COLOR
+  }
+
   const chargingClass = properties.charging_classification
   if (typeof chargingClass === 'string') {
     if (chargingClass === 'safe') return '#1a8f4a'
@@ -36,10 +51,11 @@ export function stationMarkerColor(properties: Record<string, unknown>, selected
     if (chargingClass === 'unreachable') return '#7a7a7a'
   }
 
-  const dynamicStatus = properties.dynamic_status
+  const dynamicStatus = typeof properties.dynamic_status === 'string'
+    ? properties.dynamic_status.trim().toUpperCase()
+    : ''
   if (dynamicStatus === 'AVAILABLE') return '#1a8f4a'
   if (dynamicStatus === 'CHARGING' || dynamicStatus === 'RESERVED') return '#c47a00'
-  if (dynamicStatus === 'OUTOFORDER' || dynamicStatus === 'INOPERATIVE') return '#c0392b'
 
   return DEFAULT_STATION_COLOR
 }

@@ -1,7 +1,12 @@
 import type * as maplibregl from 'maplibre-gl'
 
 import { navigationPopupHtml } from '../navigation/externalMaps'
-import { dynamicStatusClassName, formatDynamicStatusLabel } from '../stations/dynamicDisplay'
+import {
+  dynamicStatusClassName,
+  formatDynamicAge,
+  formatDynamicStatusLabel,
+  isInactiveStatus,
+} from '../stations/dynamicDisplay'
 
 type FeatureCollection = {
   type: 'FeatureCollection'
@@ -79,8 +84,9 @@ function pointColorExpression(): maplibregl.ExpressionSpecification {
       'any',
       ['==', ['get', 'dynamic_status'], 'OUTOFORDER'],
       ['==', ['get', 'dynamic_status'], 'INOPERATIVE'],
+      ['==', ['get', 'dynamic_status'], 'REMOVED'],
     ],
-    '#c0392b',
+    '#7f1d1d',
     colors.point,
   ]
 }
@@ -372,7 +378,9 @@ export function stationPopupHtml(
       : connectorSummary
   const country = properties.country ? String(properties.country) : ''
   const address = properties.address ? String(properties.address) : ''
+  const stationId = properties.id ? String(properties.id) : ''
   const dynamicStatus = properties.dynamic_status ? String(properties.dynamic_status) : ''
+  const dynamicUpdatedAt = properties.dynamic_updated_at ? String(properties.dynamic_updated_at) : null
   const dynamicPrice = properties.dynamic_price_eur_kwh
   const chargingClass = properties.charging_classification ? String(properties.charging_classification) : ''
   const socArrival = properties.soc_arrival_pct
@@ -381,7 +389,15 @@ export function stationPopupHtml(
   const chargeMinutes = properties.charge_minutes
 
   const addressLine = address ? `<p class="station-popup__address">${escapeHtml(address)}</p>` : ''
-  const dynamicLine = formatDynamicLine(dynamicStatus, dynamicPrice)
+  const dynamicLine = formatDynamicLine(dynamicStatus, dynamicPrice, dynamicUpdatedAt)
+  const verifyBlock = stationId
+    ? `<div class="station-popup__verify">
+        <button type="button" class="station-popup__verify-btn" data-verify-station-id="${escapeHtml(stationId)}">
+          Verificar Google + Plan B
+        </button>
+        <div class="station-popup__verify-result" aria-live="polite"></div>
+      </div>`
+    : ''
   const externalLine = formatExternalReviewsLine(properties)
   const chargeLine = formatChargeLine(chargingClass, socArrival, plannedOrder, socDeparture, chargeMinutes)
   const navLine = coords ? navigationPopupHtml(coords.lat, coords.lon) : ''
@@ -395,6 +411,7 @@ export function stationPopupHtml(
         ${country ? ` · ${escapeHtml(country)}` : ''}
       </p>
       ${dynamicLine}
+      ${verifyBlock}
       ${externalLine}
       ${chargeLine}
       ${addressLine}
@@ -473,20 +490,34 @@ function formatExternalReviewsLine(properties: Record<string, unknown>): string 
   return parts.join('')
 }
 
-function formatDynamicLine(status: string, price: unknown): string {
-  if (!status && (price === null || price === undefined || Number.isNaN(Number(price)))) {
-    return ''
-  }
+function formatDynamicLine(
+  status: string,
+  price: unknown,
+  updatedAt: string | null = null,
+): string {
   const parts: string[] = []
+  const age = formatDynamicAge(updatedAt)
   if (status) {
     parts.push(
       `<span class="station-popup__status ${escapeHtml(dynamicStatusClassName(status, 'station-popup'))}">${escapeHtml(formatDynamicStatusLabel(status))}</span>`,
+    )
+    if (age) {
+      parts.push(
+        `<span class="station-popup__age${age.stale ? ' station-popup__age--stale' : ''}">${escapeHtml(age.label)}${age.stale ? ' (antiguo)' : ''}</span>`,
+      )
+    }
+  } else {
+    parts.push(
+      '<span class="station-popup__status station-popup__status--unknown">Sin confirmación en vivo</span>',
     )
   }
   if (price !== null && price !== undefined && !Number.isNaN(Number(price))) {
     parts.push(`<span class="station-popup__price">${Number(price).toFixed(2)} €/kWh sin IVA</span>`)
   }
-  return `<p class="station-popup__dynamic">${parts.join(' · ')}</p>`
+  const warningLine = isInactiveStatus(status)
+    ? '<p class="station-popup__inactive-warn">No acudir si apuras batería: REVE la marca fuera de servicio.</p>'
+    : ''
+  return `<p class="station-popup__dynamic">${parts.join(' · ')}</p>${warningLine}`
 }
 
 function escapeHtml(value: string): string {

@@ -39,6 +39,7 @@ from api.routing.charging_plan import (
 )
 from api.routing.charging_preferences import ChargingPreferences, preferred_on_route_time_bonus_min
 from api.routing.corridor import CorridorMatch
+from api.routing.station_status import dynamic_status_penalty, is_station_inactive
 
 _CANDIDATE_BIN_KM = 35.0
 _MAX_CANDIDATES_PER_BIN = 6
@@ -77,6 +78,8 @@ def _reduce_corridor_candidates(
     """Mantiene los mejores cargadores por bin espacial (~35 km)."""
     bins: dict[int, list[CorridorMatch]] = {}
     for match in matches:
+        if is_station_inactive(match.station):
+            continue
         km = _route_km(match)
         if km <= origin_route_km + min_forward_km:
             continue
@@ -92,7 +95,11 @@ def _reduce_corridor_candidates(
     for bin_matches in bins.values():
         ranked = sorted(
             bin_matches,
-            key=lambda m: (m.deviation_m, -m.station.max_power_kw),
+            key=lambda m: (
+                dynamic_status_penalty(m.station.dynamic_status),
+                m.deviation_m,
+                -m.station.max_power_kw,
+            ),
         )
         for match in ranked[:_MAX_CANDIDATES_PER_BIN]:
             if match.station.id in seen_ids:

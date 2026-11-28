@@ -7,11 +7,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from api.access_filters import classify_access, passes_access_filters
 from api.config import settings
 from api.dependencies import get_repository
+from api.integrations.google_places_ev import (
+    GooglePlacesEvError,
+    fetch_google_places_ev_area,
+)
 from api.query_params import parse_bbox, parse_country_list
 from api.routing.nominatim import GeocodingError, geocode_address
+from api.routing.station_status import is_station_inactive
 from api.schemas import (
     DEFAULT_NEARBY_LIMIT,
     MAX_NEARBY_LIMIT,
+    GooglePlacesAreaResponse,
+    GooglePlacesChargerItem,
     NearbyResponse,
     NearbyStationResult,
     NearestLiveResponse,
@@ -56,11 +63,13 @@ def _apply_access_filters(
     exclude_commercial: bool,
     exclude_parking: bool,
     ad_hoc_only: bool,
+    exclude_inactive: bool = True,
 ) -> list[tuple[float, Station]]:
     return [
         (distance, station)
         for distance, station in ranked
-        if passes_access_filters(
+        if (not exclude_inactive or not is_station_inactive(station))
+        and passes_access_filters(
             station,
             public_open_only=public_open_only,
             exclude_commercial=exclude_commercial,
@@ -109,6 +118,10 @@ def stations_nearby(
         bool,
         Query(description="Solo pago ad-hoc (tarjeta/NFC)"),
     ] = False,
+    exclude_inactive: Annotated[
+        bool,
+        Query(description="Excluir cargadores marcados fuera de servicio en REVE"),
+    ] = True,
     limit: Annotated[
         int,
         Query(ge=1, le=MAX_NEARBY_LIMIT, description="Máximo de resultados"),
@@ -185,6 +198,7 @@ def stations_nearby(
         exclude_commercial=exclude_commercial,
         exclude_parking=exclude_parking,
         ad_hoc_only=ad_hoc_only,
+        exclude_inactive=exclude_inactive,
     )[:limit]
 
     results = [
@@ -219,6 +233,7 @@ def _nearest_in_radius(
     exclude_commercial: bool,
     exclude_parking: bool,
     ad_hoc_only: bool,
+    exclude_inactive: bool = True,
 ) -> tuple[float, Station] | None:
     stations = repo.nearby(
         lat=lat,
@@ -236,6 +251,7 @@ def _nearest_in_radius(
         exclude_commercial=exclude_commercial,
         exclude_parking=exclude_parking,
         ad_hoc_only=ad_hoc_only,
+        exclude_inactive=exclude_inactive,
     )
     if not filtered:
         return None
@@ -271,6 +287,10 @@ def stations_nearest_live(
         Query(description="Excluir parkings/garajes"),
     ] = False,
     ad_hoc_only: Annotated[bool, Query(description="Solo pago ad-hoc")] = False,
+    exclude_inactive: Annotated[
+        bool,
+        Query(description="Excluir cargadores marcados fuera de servicio en REVE"),
+    ] = True,
 ) -> NearestLiveResponse:
     """Cargador más cercano a la posición según el filtro de potencia (modo En vivo).
 
@@ -296,6 +316,7 @@ def stations_nearest_live(
         exclude_commercial=exclude_commercial,
         exclude_parking=exclude_parking,
         ad_hoc_only=ad_hoc_only,
+        exclude_inactive=exclude_inactive,
     )
     used_min = preferred_min
     if pick is None and preferred_min > fallback_min:
@@ -311,6 +332,7 @@ def stations_nearest_live(
             exclude_commercial=exclude_commercial,
             exclude_parking=exclude_parking,
             ad_hoc_only=ad_hoc_only,
+            exclude_inactive=exclude_inactive,
         )
         used_min = fallback_min
 
@@ -332,4 +354,139 @@ def stations_nearest_live(
         distance_m=round(distance, 1),
         distance_km=round(distance / 1000.0, 3),
         access_class=classify_access(station),
+    )
+
+
+_GOOGLE_LOCAL_DEDUP_RADIUS_M = 150.0
+_GOOGLE_CLOSED_STATUSES = frozenset({"CLOSED_TEMPORARILY", "CLOSED_PERMANENTLY"})
+
+
+def _find_matching_local_station_id(
+    local_stations: list[Station],
+    lat: float,
+    lon: float,
+) -> str | None:
+    best_id: str | None = None
+    best_dist = _GOOGLE_LOCAL_DEDUP_RADIUS_M + 1.0
+    for st in local_stations:
+        dist = haversine_m(lat, lon, st.location.lat, st.location.lon)
+        if dist <= _GOOGLE_LOCAL_DEDUP_RADIUS_M and dist < best_dist:
+            best_dist = dist
+            best_id = st.id
+    return best_id
+
+
+@router.get("/stations/google-places")
+def stations_google_places_area(
+    repo: Annotated[StationRepository, Depends(get_repository)],
+    lat: Annotated[float, Query(ge=-90, le=90, description="Latitud centro de búsqueda")],
+    lon: Annotated[float, Query(ge=-180, le=180, description="Longitud centro de búsqueda")],
+    radius_m: Annotated[
+        float,
+        Query(ge=500, le=50_000, description="Radio de búsqueda en metros (500–50000)"),
+    ] = 10_000.0,
+    min_kw: Annotated[
+        float | None,
+        Query(ge=0, description="Potencia mínima (kW) si Google informa potencia"),
+    ] = None,
+    only_missing_local: Annotated[
+        bool,
+        Query(description="Omitir cargadores que ya existen en la base de datos local (<150 m)"),
+    ] = True,
+    exclude_closed: Annotated[
+        bool,
+        Query(description="Excluir cargadores marcados cerrados en Google Maps"),
+    ] = True,
+    limit: Annotated[
+        int,
+        Query(ge=1, le=20, description="Máximo de resultados (límite Google Places: 20)"),
+    ] = 20,
+) -> GooglePlacesAreaResponse:
+    """Búsqueda complementaria bajo demanda en Google Places API (New).
+
+    Los resultados se devuelven en vivo y nunca se persisten en SQLite.
+    """
+    if not settings.google_maps_api_key.strip():
+        return GooglePlacesAreaResponse(
+            configured=False,
+            reference=RouteEndpoint(lat=lat, lon=lon),
+            radius_m=radius_m,
+            total_google=0,
+            deduped_local_count=0,
+            results=[],
+        )
+
+    try:
+        chargers = fetch_google_places_ev_area(
+            lat,
+            lon,
+            radius_m=radius_m,
+            max_results=limit,
+        )
+    except GooglePlacesEvError as exc:
+        status = 503 if exc.status_code == 429 else 502
+        raise HTTPException(
+            status_code=status,
+            detail="No se pudieron consultar cargadores extra en Google Maps en este momento.",
+        ) from exc
+
+    local_stations = repo.nearby(
+        lat=lat,
+        lon=lon,
+        radius_m=radius_m + 300.0,
+        limit=2000,
+    )
+
+    deduped_local = 0
+    items: list[GooglePlacesChargerItem] = []
+    for charger in chargers:
+        g_status = (charger.business_status or "").upper()
+        if exclude_closed and g_status in _GOOGLE_CLOSED_STATUSES:
+            continue
+        if (
+            min_kw is not None
+            and charger.max_charge_rate_kw is not None
+            and charger.max_charge_rate_kw + 1e-6 < min_kw
+        ):
+            continue
+
+        matched_local = _find_matching_local_station_id(
+            local_stations,
+            charger.lat,
+            charger.lon,
+        )
+        if matched_local is not None:
+            deduped_local += 1
+            if only_missing_local:
+                continue
+
+        items.append(
+            GooglePlacesChargerItem(
+                place_id=charger.place_id,
+                display_name=charger.display_name,
+                lat=charger.lat,
+                lon=charger.lon,
+                distance_m=charger.distance_m,
+                distance_km=round(charger.distance_m / 1000.0, 3),
+                address=charger.address,
+                business_status=charger.business_status,
+                google_maps_uri=charger.google_maps_uri,
+                rating=charger.rating,
+                user_rating_count=charger.user_rating_count,
+                total_connectors=charger.total_connectors,
+                available_count=charger.available_count,
+                out_of_service_count=charger.out_of_service_count,
+                max_charge_rate_kw=charger.max_charge_rate_kw,
+                availability_last_update=charger.availability_last_update,
+                matched_local_station_id=matched_local,
+            )
+        )
+
+    return GooglePlacesAreaResponse(
+        configured=True,
+        reference=RouteEndpoint(lat=lat, lon=lon),
+        radius_m=radius_m,
+        total_google=len(chargers),
+        deduped_local_count=deduped_local,
+        results=items,
     )

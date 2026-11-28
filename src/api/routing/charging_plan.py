@@ -13,6 +13,7 @@ from api.routing.charging_preferences import (
 )
 from api.routing.corridor import CorridorMatch
 from api.routing.dc_charge_curve import estimate_dc_charge_minutes
+from api.routing.station_status import dynamic_status_penalty, is_station_inactive
 from models.station import Station
 
 ChargingClassification = Literal["safe", "adjusted", "critical", "unreachable"]
@@ -204,11 +205,7 @@ def _rank_key(
 ) -> tuple[float, ...]:
     price = stop.station.dynamic_price_eur_kwh
     price_key = price if price is not None else 999.0
-    status_penalty = 0.0
-    if stop.station.dynamic_status == "occupied":
-        status_penalty = 1.0
-    elif stop.station.dynamic_status == "outofservice":
-        status_penalty = 2.0
+    status_penalty = dynamic_status_penalty(stop.station.dynamic_status)
     return rank_stop_tuple(
         classification_order=float(CLASSIFICATION_ORDER[stop.classification]),
         deviation_km=stop.deviation_km,
@@ -986,7 +983,16 @@ def build_planned_route_stops_greedy(
     if distance_to_dest_km <= estimate_range_km(profile) + 1e-6:
         return [], [], round(clamp_display_soc_pct(soc_at_distance_km(profile, distance_to_dest_km)), 1)
 
+    # Excluir cargadores marcados fuera de servicio en REVE antes de planificar paradas.
+    active_matches = [match for match in matches if not is_station_inactive(match.station)]
+    excluded_inactive_count = len(matches) - len(active_matches)
+    matches = active_matches
+
     warnings: list[str] = []
+    if excluded_inactive_count > 0:
+        warnings.append(
+            f"Se excluyeron {excluded_inactive_count} cargador(es) marcado(s) fuera de servicio en REVE."
+        )
     planned: list[PlannedRouteStop] = []
     used_station_ids: set[str] = set()
     trip_start_route_km = origin_position_km
@@ -1354,9 +1360,12 @@ def build_emergency_charging_plan(
 ) -> ChargingPlanComputation:
     range_km = estimate_range_km(profile)
     charging_reach_km = estimate_charging_reach_km(profile)
+    active_stations = [(st, d) for st, d in stations if not is_station_inactive(st)]
+    all_inactive = bool(stations) and not active_stations
+    effective_stations = active_stations if active_stations else stations
     stops: list[ScoredChargingStop] = []
 
-    for station, distance_km in stations:
+    for station, distance_km in effective_stations:
         soc_raw = soc_at_distance_km(profile, distance_km)
         within_range = distance_km <= charging_reach_km + 1e-6
         classification = classify_soc_arrival(
@@ -1383,6 +1392,11 @@ def build_emergency_charging_plan(
     stops = stops[:limit]
 
     warnings: list[str] = []
+    if all_inactive:
+        warnings.append(
+            "Aviso: todos los cargadores cercanos aparecen fuera de servicio en REVE; "
+            "verifica en Google Maps antes de desplazarte."
+        )
     if not any(stop.classification != "unreachable" for stop in stops):
         warnings.append("No hay cargadores alcanzables desde tu posición.")
         if stops:

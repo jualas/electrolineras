@@ -82,9 +82,9 @@ public final class StationDetailScreen extends Screen {
                 Row.Builder relRow = new Row.Builder()
                         .setTitle(reliabilityHeading(reliability.level))
                         .addText(reliability.summary);
-                String googleLine = buildGoogleLine(reliability);
-                if (googleLine != null) {
-                    relRow.addText(googleLine);
+                String statusLine = buildLiveStatusLine(reliability);
+                if (statusLine != null) {
+                    relRow.addText(statusLine);
                 }
                 paneBuilder.addRow(relRow.build());
 
@@ -120,11 +120,12 @@ public final class StationDetailScreen extends Screen {
                                 .build());
             }
 
+            boolean lowReliability = reliability != null && "low".equals(reliability.level);
             paneBuilder.addAction(
                     new Action.Builder()
-                            .setTitle("Navegar")
+                            .setTitle(lowReliability ? "Navegar (no fiable)" : "Navegar")
                             .setFlags(Action.FLAG_PRIMARY)
-                            .setBackgroundColor(CarColor.BLUE)
+                            .setBackgroundColor(lowReliability ? CarColor.RED : CarColor.BLUE)
                             .setOnClickListener(this::launchNavigation)
                             .build());
             paneBuilder.addAction(
@@ -197,23 +198,35 @@ public final class StationDetailScreen extends Screen {
     }
 
     @Nullable
-    private static String buildGoogleLine(@NonNull CarReliabilityInfo info) {
-        if (!info.googleMatched) {
-            return null;
-        }
-        StringBuilder sb = new StringBuilder("Google: ");
-        if (info.googleAvailableCount != null) {
-            sb.append(info.googleAvailableCount)
-                    .append("/")
-                    .append(info.googleTotalConnectors != null ? info.googleTotalConnectors : "?")
-                    .append(" libres");
-        } else if (info.googleTotalConnectors != null) {
-            sb.append(info.googleTotalConnectors).append(" conectores");
+    private static String buildLiveStatusLine(@NonNull CarReliabilityInfo info) {
+        StringBuilder sb = new StringBuilder();
+        if (info.reveAgeMinutes != null) {
+            long mins = Math.round(info.reveAgeMinutes);
+            sb.append(mins <= 60
+                    ? String.format(Locale.getDefault(), "REVE hace %d min", mins)
+                    : String.format(Locale.getDefault(), "REVE antiguo (%d min)", mins));
         } else {
-            sb.append("operativa");
+            sb.append("Sin telemetría REVE");
         }
-        if (info.googleOutOfServiceCount != null && info.googleOutOfServiceCount > 0) {
-            sb.append(" · ").append(info.googleOutOfServiceCount).append(" averiado(s)");
+
+        if (info.googleMatched) {
+            sb.append(" · Google: ");
+            if ("CLOSED_TEMPORARILY".equalsIgnoreCase(info.googleStatus)
+                    || "CLOSED_PERMANENTLY".equalsIgnoreCase(info.googleStatus)) {
+                sb.append("CERRADA");
+            } else if (info.googleAvailableCount != null) {
+                sb.append(info.googleAvailableCount)
+                        .append("/")
+                        .append(info.googleTotalConnectors != null ? info.googleTotalConnectors : "?")
+                        .append(" libres");
+            } else if (info.googleTotalConnectors != null) {
+                sb.append(info.googleTotalConnectors).append(" conectores");
+            } else {
+                sb.append("operativa");
+            }
+            if (info.googleOutOfServiceCount != null && info.googleOutOfServiceCount > 0) {
+                sb.append(" (").append(info.googleOutOfServiceCount).append(" aver.)");
+            }
         }
         return sb.toString();
     }

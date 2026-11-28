@@ -458,6 +458,37 @@ class NearestLiveResponse(BaseModel):
     access_class: str | None = None
 
 
+class GooglePlacesChargerItem(BaseModel):
+    """Cargador obtenido en vivo desde Google Places API (New), efímero y no persistido."""
+
+    place_id: str
+    display_name: str
+    lat: float
+    lon: float
+    distance_m: float
+    distance_km: float
+    address: str | None = None
+    business_status: str | None = None
+    google_maps_uri: str | None = None
+    rating: float | None = None
+    user_rating_count: int | None = None
+    total_connectors: int | None = None
+    available_count: int | None = None
+    out_of_service_count: int | None = None
+    max_charge_rate_kw: float | None = None
+    availability_last_update: str | None = None
+    matched_local_station_id: str | None = None
+
+
+class GooglePlacesAreaResponse(BaseModel):
+    configured: bool
+    reference: RouteEndpoint
+    radius_m: float
+    total_google: int
+    deduped_local_count: int
+    results: list[GooglePlacesChargerItem]
+
+
 DEFAULT_NEARBY_LIMIT = 50
 MAX_NEARBY_LIMIT = 200
 

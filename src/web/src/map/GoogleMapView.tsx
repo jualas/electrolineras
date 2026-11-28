@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { fetchGooglePlacesInArea } from '../api/googlePlaces'
 import { alongRouteToFeatures } from '../api/route'
 import { fetchStationsGeoJSON } from '../api/stations'
 import type {
   AlongRouteResponse,
   ChargingPlanResponse,
+  GooglePlacesChargerItem,
   MapBounds,
   RouteLineGeometry,
   StationFeature,
@@ -17,7 +19,11 @@ import {
   type RouteChargingStop,
 } from '../charging/planRouteStops'
 import { loadGoogleMapsApi, type GoogleMapsApi } from './googleMapsLoader'
-import { clusterStationsForZoom, stationMarkerColor } from './googleStationClustering'
+import {
+  clusterStationsForZoom,
+  isInactiveStationProperties,
+  stationMarkerColor,
+} from './googleStationClustering'
 import { MAP_FOLLOW_ZOOM, shouldRecenterMapOnUserMove } from './mapFollowUser'
 import { MapLayerControl } from './MapLayerControl'
 import {
@@ -35,6 +41,11 @@ import {
   routeVariantGeometriesFromResponse,
 } from './routeComparison'
 import { stationPopupHtml } from './stationLayers'
+import { buildInteractiveStationPopupElement } from './stationPopupVerify'
+import {
+  buildGoogleChargerPopupElement,
+  isGoogleChargerUnavailable,
+} from './googlePlacesPopup'
 
 const IBERIAN_CENTER = { lat: 40.2, lng: -4.5 }
 const DEFAULT_ZOOM = 6
@@ -128,6 +139,7 @@ export function GoogleMapView({
 
   const browseMarkersRef = useRef<any[]>([])
   const overlayMarkersRef = useRef<any[]>([])
+  const googleExtraMarkersRef = useRef<any[]>([])
   const routeLinesRef = useRef<any[]>([])
   const routeEndpointsRef = useRef<any[]>([])
   const rangeCircleRef = useRef<any | null>(null)
@@ -152,6 +164,9 @@ export function GoogleMapView({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [mapInitError, setMapInitError] = useState<string | null>(null)
   const [overlayMode, setOverlayMode] = useState<'map' | 'route' | 'charge' | 'none'>('none')
+  const [googleSearchLoading, setGoogleSearchLoading] = useState(false)
+  const [googleExtraItems, setGoogleExtraItems] = useState<GooglePlacesChargerItem[]>([])
+  const [googleSearchNotice, setGoogleSearchNotice] = useState<string | null>(null)
 
   const loadStationsRef = useRef(loadStations)
   const mapFocusPlaceRef = useRef(mapFocusPlace)
@@ -220,12 +235,110 @@ export function GoogleMapView({
       if (!map || !infoWindow) {
         return
       }
-      infoWindow.setContent(stationPopupHtml(properties, { lat, lon }))
+      const popupEl = buildInteractiveStationPopupElement(stationPopupHtml(properties, { lat, lon }))
+      infoWindow.setContent(popupEl)
       infoWindow.setPosition({ lat, lng: lon })
       infoWindow.open({ map })
     },
     [],
   )
+
+  const paintGoogleExtraMarkers = useCallback(
+    (map: any, gm: GoogleMapsApi, items: GooglePlacesChargerItem[]) => {
+      clearMapObjects(googleExtraMarkersRef.current)
+      for (const item of items) {
+        const unavailable = isGoogleChargerUnavailable(item)
+        const marker = new gm.Marker({
+          map,
+          position: { lat: item.lat, lng: item.lon },
+          zIndex: 65,
+          title: `${item.display_name} (Google Maps)`,
+          label: {
+            text: unavailable ? '✕' : 'G',
+            color: '#ffffff',
+            fontSize: '11px',
+            fontWeight: '700',
+          },
+          icon: {
+            path: gm.SymbolPath.CIRCLE,
+            scale: 10,
+            fillColor: unavailable ? '#7f1d1d' : '#7c3aed',
+            fillOpacity: 0.96,
+            strokeColor: unavailable ? '#ef4444' : '#ffffff',
+            strokeWeight: 2,
+          },
+        })
+        marker.addListener('click', () => {
+          const infoWindow = infoWindowRef.current
+          if (!infoWindow) {
+            return
+          }
+          infoWindow.setContent(buildGoogleChargerPopupElement(item))
+          infoWindow.setPosition({ lat: item.lat, lng: item.lon })
+          infoWindow.open({ map })
+        })
+        googleExtraMarkersRef.current.push(marker)
+      }
+    },
+    [],
+  )
+
+  const handleClearGoogleExtra = useCallback(() => {
+    clearMapObjects(googleExtraMarkersRef.current)
+    setGoogleExtraItems([])
+    setGoogleSearchNotice(null)
+  }, [])
+
+  const handleSearchGoogleInView = useCallback(() => {
+    const map = mapRef.current
+    const gm = gmRef.current
+    if (!map || !gm || googleSearchLoading) {
+      return
+    }
+    const bounds = boundsFromGoogleMap(map)
+    if (!bounds) {
+      return
+    }
+    const centerLat = (bounds.south + bounds.north) / 2
+    const centerLon = (bounds.west + bounds.east) / 2
+    const latSpanM = Math.abs(bounds.north - bounds.south) * 111_320
+    const lonSpanM =
+      Math.abs(bounds.east - bounds.west) * 111_320 * Math.max(0.2, Math.cos((centerLat * Math.PI) / 180))
+    const rawRadiusM = Math.hypot(latSpanM, lonSpanM) / 2
+    const radiusM = Math.max(2_000, Math.min(30_000, Math.round(rawRadiusM)))
+
+    setGoogleSearchLoading(true)
+    setGoogleSearchNotice(null)
+    void fetchGooglePlacesInArea({
+      lat: centerLat,
+      lon: centerLon,
+      radiusM,
+      minKw: stationFiltersRef.current.minKw,
+      onlyMissingLocal: true,
+      excludeClosed: true,
+    })
+      .then((res) => {
+        if (!res.configured) {
+          setGoogleSearchNotice('Google Places no configurado')
+          return
+        }
+        setGoogleExtraItems(res.results)
+        paintGoogleExtraMarkers(map, gm, res.results)
+        if (res.results.length > 0) {
+          setGoogleSearchNotice(`+${res.results.length} extra de Google`)
+        } else if (res.deduped_local_count > 0) {
+          setGoogleSearchNotice('Todos ya están en el mapa')
+        } else {
+          setGoogleSearchNotice('Sin cargadores extra aquí')
+        }
+      })
+      .catch(() => {
+        setGoogleSearchNotice('Error al consultar Google')
+      })
+      .finally(() => {
+        setGoogleSearchLoading(false)
+      })
+  }, [googleSearchLoading, paintGoogleExtraMarkers])
 
   const paintBrowseStations = useCallback(
     (map: any, gm: GoogleMapsApi, features: StationFeature[]) => {
@@ -278,18 +391,29 @@ export function GoogleMapView({
           browseMarkersRef.current.push(marker)
         } else {
           const props = (item.feature.properties ?? {}) as Record<string, unknown>
+          const isInactive = isInactiveStationProperties(props)
           const color = stationMarkerColor(props)
           const marker = new gm.Marker({
             map,
             position: { lat: item.lat, lng: item.lon },
-            zIndex: 20,
-            title: String(props.site_name ?? props.operator ?? 'Cargador'),
+            zIndex: isInactive ? 15 : 20,
+            title: isInactive
+              ? `${String(props.site_name ?? props.operator ?? 'Cargador')} (Fuera de servicio)`
+              : String(props.site_name ?? props.operator ?? 'Cargador'),
+            label: isInactive
+              ? {
+                  text: '✕',
+                  color: '#ffffff',
+                  fontSize: '10px',
+                  fontWeight: '700',
+                }
+              : undefined,
             icon: {
               path: gm.SymbolPath.CIRCLE,
-              scale: hasOverlay ? 6 : 7.5,
+              scale: isInactive ? (hasOverlay ? 7 : 8.5) : hasOverlay ? 6 : 7.5,
               fillColor: color,
-              fillOpacity: hasOverlay ? 0.65 : 0.95,
-              strokeColor: '#ffffff',
+              fillOpacity: isInactive ? 0.85 : hasOverlay ? 0.65 : 0.95,
+              strokeColor: isInactive ? '#ef4444' : '#ffffff',
               strokeWeight: 2,
             },
           })
@@ -1022,6 +1146,37 @@ export function GoogleMapView({
         <MapLayerControl value={mapLayers} onChange={onMapLayersChange} />
       )}
       <div className="map-follow-controls" aria-label="Cargador más cercano">
+        <div className="map-google-extra-row">
+          <button
+            type="button"
+            className={`map-follow-btn map-follow-btn--google${googleExtraItems.length > 0 ? ' map-follow-btn--google-active' : ''}`}
+            disabled={googleSearchLoading}
+            title="Buscar en Google Maps cargadores de esta zona que no estén en la BD local (bajo demanda)"
+            onClick={handleSearchGoogleInView}
+          >
+            {googleSearchLoading
+              ? 'Google…'
+              : googleExtraItems.length > 0
+                ? `Google +${googleExtraItems.length}`
+                : '+ Google Maps'}
+          </button>
+          {googleExtraItems.length > 0 ? (
+            <button
+              type="button"
+              className="map-follow-btn map-follow-btn--google-clear"
+              aria-label="Ocultar cargadores extra de Google Maps"
+              title="Ocultar cargadores extra de Google Maps"
+              onClick={handleClearGoogleExtra}
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+        {googleSearchNotice ? (
+          <span className="map-google-notice" role="status">
+            {googleSearchNotice}
+          </span>
+        ) : null}
         <button
           type="button"
           className={`map-follow-btn ${liveActive ? 'map-follow-btn--live' : ''}`}

@@ -47,6 +47,7 @@ import {
   updatePlannedStopSelection,
   type StationMapMode,
 } from './stationLayers'
+import { buildInteractiveStationPopupElement } from './stationPopupVerify'
 import {
   countFeaturesInBounds,
   extendStationFeatures,
@@ -153,15 +154,13 @@ function showStationPopup(
   coordinates: [number, number],
   properties: Record<string, unknown>,
 ): void {
-  popup
-    ?.setLngLat(coordinates)
-    .setHTML(
-      stationPopupHtml(properties, {
-        lat: coordinates[1],
-        lon: coordinates[0],
-      }),
-    )
-    .addTo(map)
+  const popupEl = buildInteractiveStationPopupElement(
+    stationPopupHtml(properties, {
+      lat: coordinates[1],
+      lon: coordinates[0],
+    }),
+  )
+  popup?.setLngLat(coordinates).setDOMContent(popupEl).addTo(map)
 }
 
 function handleClusterClick(

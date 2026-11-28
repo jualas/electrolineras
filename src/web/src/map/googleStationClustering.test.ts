@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import type { StationFeature } from '../api/types'
-import { clusterStationsForZoom, stationMarkerColor } from './googleStationClustering'
+import {
+  clusterStationsForZoom,
+  isInactiveStationProperties,
+  stationMarkerColor,
+} from './googleStationClustering'
 
 function makeFeature(id: string, lat: number, lon: number, props: Record<string, unknown> = {}): StationFeature {
   return {
@@ -41,7 +45,10 @@ describe('googleStationClustering', () => {
     expect(stationMarkerColor({ planned_stop_order: 1 }, 1)).toBe('#ea580c')
     expect(stationMarkerColor({ dynamic_status: 'AVAILABLE' })).toBe('#1a8f4a')
     expect(stationMarkerColor({ dynamic_status: 'CHARGING' })).toBe('#c47a00')
-    expect(stationMarkerColor({ dynamic_status: 'OUTOFORDER' })).toBe('#c0392b')
+    expect(stationMarkerColor({ dynamic_status: 'OUTOFORDER' })).toBe('#7f1d1d')
+    expect(stationMarkerColor({ dynamic_status: 'REMOVED' })).toBe('#7f1d1d')
+    expect(isInactiveStationProperties({ dynamic_status: 'INOPERATIVE' })).toBe(true)
+    expect(isInactiveStationProperties({ dynamic_status: 'AVAILABLE' })).toBe(false)
     expect(stationMarkerColor({ charging_classification: 'critical' })).toBe('#c0392b')
     expect(stationMarkerColor({})).toBe('#0d7ea6')
   })

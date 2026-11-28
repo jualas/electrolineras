@@ -46,7 +46,9 @@ public class CarApiClientTest {
                 + "\"isolation_radius_km\": 50.0,"
                 + "\"backup_station_km\": null,"
                 + "\"backup_station_label\": null,"
+                + "\"reve_age_minutes\": 12.5,"
                 + "\"google_matched\": true,"
+                + "\"google_status\": \"OPERATIONAL\","
                 + "\"google_available_count\": 2,"
                 + "\"google_total_connectors\": 4,"
                 + "\"google_out_of_service_count\": 1"
@@ -55,7 +57,9 @@ public class CarApiClientTest {
         CarReliabilityInfo info = CarApiClient.parseReliability(sample);
         assertEquals("medium", info.level);
         assertTrue(info.isolatedArea);
+        assertEquals(Double.valueOf(12.5), info.reveAgeMinutes);
         assertTrue(info.googleMatched);
+        assertEquals("OPERATIONAL", info.googleStatus);
         assertEquals(Integer.valueOf(2), info.googleAvailableCount);
         assertEquals(Integer.valueOf(1), info.googleOutOfServiceCount);
     }

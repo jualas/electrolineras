@@ -12,6 +12,15 @@ from api.integrations.google_places_ev import (
     GooglePlacesEvSnapshot,
     fetch_google_places_ev_status,
 )
+from api.routing.station_status import (
+    AVAILABLE_DYNAMIC_STATUSES as _REVE_OK_STATUSES,
+)
+from api.routing.station_status import (
+    BUSY_DYNAMIC_STATUSES as _REVE_BUSY_STATUSES,
+)
+from api.routing.station_status import (
+    INACTIVE_DYNAMIC_STATUSES as _REVE_BROKEN_STATUSES,
+)
 from db.repository import StationRepository
 from db.spatial import haversine_m
 from models.station import Station
@@ -20,9 +29,6 @@ logger = logging.getLogger(__name__)
 
 ReliabilityLevel = Literal["high", "medium", "low"]
 
-_REVE_BROKEN_STATUSES = frozenset({"OUTOFORDER", "INOPERATIVE", "REMOVED"})
-_REVE_BUSY_STATUSES = frozenset({"CHARGING", "RESERVED", "BLOCKED"})
-_REVE_OK_STATUSES = frozenset({"AVAILABLE"})
 _STALE_TELEMETRY_MINUTES = 60.0
 
 

@@ -50,7 +50,9 @@ public final class CarModels {
         public final double isolationRadiusKm;
         @Nullable public final Double backupStationKm;
         @Nullable public final String backupStationLabel;
+        @Nullable public final Double reveAgeMinutes;
         public final boolean googleMatched;
+        @Nullable public final String googleStatus;
         @Nullable public final Integer googleAvailableCount;
         @Nullable public final Integer googleTotalConnectors;
         @Nullable public final Integer googleOutOfServiceCount;
@@ -62,7 +64,9 @@ public final class CarModels {
                 double isolationRadiusKm,
                 @Nullable Double backupStationKm,
                 @Nullable String backupStationLabel,
+                @Nullable Double reveAgeMinutes,
                 boolean googleMatched,
+                @Nullable String googleStatus,
                 @Nullable Integer googleAvailableCount,
                 @Nullable Integer googleTotalConnectors,
                 @Nullable Integer googleOutOfServiceCount) {
@@ -72,7 +76,9 @@ public final class CarModels {
             this.isolationRadiusKm = isolationRadiusKm;
             this.backupStationKm = backupStationKm;
             this.backupStationLabel = backupStationLabel;
+            this.reveAgeMinutes = reveAgeMinutes;
             this.googleMatched = googleMatched;
+            this.googleStatus = googleStatus;
             this.googleAvailableCount = googleAvailableCount;
             this.googleTotalConnectors = googleTotalConnectors;
             this.googleOutOfServiceCount = googleOutOfServiceCount;
