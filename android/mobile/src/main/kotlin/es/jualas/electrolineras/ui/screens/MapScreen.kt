@@ -1,0 +1,337 @@
+package es.jualas.electrolineras.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Traffic
+import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.MarkerState
+import com.google.maps.android.compose.rememberCameraPositionState
+import es.jualas.electrolineras.BuildConfig
+import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
+import es.jualas.electrolineras.core.domain.model.OperationalStatus
+import es.jualas.electrolineras.core.domain.model.PowerPreset
+import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
+import es.jualas.electrolineras.core.domain.model.Station
+import es.jualas.electrolineras.core.domain.port.BoundingBox
+import es.jualas.electrolineras.platform.ExternalActions
+import es.jualas.electrolineras.ui.components.OperationalStatusRow
+import es.jualas.electrolineras.ui.components.PowerFilterChips
+import es.jualas.electrolineras.ui.components.ReliabilityBox
+import es.jualas.electrolineras.ui.components.StationNavButtons
+import es.jualas.electrolineras.ui.theme.ElectroColors
+import es.jualas.electrolineras.viewmodel.ElectrolinerasUiState
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MapScreen(
+    state: ElectrolinerasUiState,
+    onSelectPower: (PowerPreset) -> Unit,
+    onBoundsChanged: (BoundingBox) -> Unit,
+    onToggleTraffic: () -> Unit,
+    onSearchGoogleExtra: (Double, Double, Int) -> Unit,
+    onClearGoogleExtra: () -> Unit,
+    onVerifyStation: (String) -> Unit,
+) {
+    if (BuildConfig.MAPS_API_KEY.isBlank()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                Icons.Default.Map,
+                contentDescription = null,
+                modifier = Modifier.size(52.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Falta activar la clave de Maps SDK for Android",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Añade MAPS_API_KEY en android/local.properties (clave gratuita de Google Cloud restringida a Maps SDK for Android + paquete es.jualas.electrolineras) y recompila la app.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    val initialLatLng = remember(state.location) {
+        state.location?.let { LatLng(it.lat, it.lon) } ?: LatLng(37.18, -3.60)
+    }
+    val cameraPositionState = rememberCameraPositionState {
+        position = CameraPosition.fromLatLngZoom(initialLatLng, if (state.location != null) 12f else 6.2f)
+    }
+
+    var selectedStation by remember { mutableStateOf<Station?>(null) }
+    var selectedGoogleExtra by remember { mutableStateOf<GoogleExtraCharger?>(null) }
+
+    LaunchedEffect(cameraPositionState.isMoving, state.powerPreset) {
+        if (!cameraPositionState.isMoving) {
+            val visible = cameraPositionState.projection?.visibleRegion?.latLngBounds
+            if (visible != null) {
+                onBoundsChanged(
+                    BoundingBox(
+                        west = visible.southwest.longitude,
+                        south = visible.southwest.latitude,
+                        east = visible.northeast.longitude,
+                        north = visible.northeast.latitude,
+                    ),
+                )
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        GoogleMap(
+            modifier = Modifier.fillMaxSize(),
+            cameraPositionState = cameraPositionState,
+            properties = MapProperties(
+                isMyLocationEnabled = state.hasLocationPermission,
+                isTrafficEnabled = state.mapTrafficEnabled,
+            ),
+            uiSettings = MapUiSettings(
+                myLocationButtonEnabled = state.hasLocationPermission,
+                zoomControlsEnabled = false,
+            ),
+        ) {
+            state.mapStations.forEach { station ->
+                val hue = when (station.operationalStatus) {
+                    OperationalStatus.AVAILABLE -> BitmapDescriptorFactory.HUE_GREEN
+                    OperationalStatus.BUSY -> BitmapDescriptorFactory.HUE_ORANGE
+                    OperationalStatus.INACTIVE -> BitmapDescriptorFactory.HUE_RED
+                    OperationalStatus.UNCONFIRMED -> BitmapDescriptorFactory.HUE_AZURE
+                }
+                Marker(
+                    state = MarkerState(position = LatLng(station.lat, station.lon)),
+                    title = station.name,
+                    snippet = String.format(Locale.getDefault(), "%.0f kW", station.maxPowerKw),
+                    icon = BitmapDescriptorFactory.defaultMarker(hue),
+                    onClick = {
+                        selectedGoogleExtra = null
+                        selectedStation = station
+                        true
+                    },
+                )
+            }
+
+            state.googleExtraChargers.forEach { extra ->
+                Marker(
+                    state = MarkerState(position = LatLng(extra.lat, extra.lon)),
+                    title = "${extra.displayName} (Google)",
+                    icon = BitmapDescriptorFactory.defaultMarker(
+                        if (extra.isUnavailable) BitmapDescriptorFactory.HUE_RED else BitmapDescriptorFactory.HUE_VIOLET,
+                    ),
+                    onClick = {
+                        selectedStation = null
+                        selectedGoogleExtra = extra
+                        true
+                    },
+                )
+            }
+        }
+
+        // Barra superior de chips de potencia
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(12.dp),
+            shape = MaterialTheme.shapes.medium,
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                PowerFilterChips(selected = state.powerPreset, onSelect = onSelectPower)
+            }
+        }
+
+        // Controles inferiores del mapa (+ Google Maps y Tráfico)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            state.googleExtraNotice?.let { notice ->
+                Card {
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectroColors.GoogleExtra,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = {
+                        val visible = cameraPositionState.projection?.visibleRegion?.latLngBounds
+                        val target = cameraPositionState.position.target
+                        val radiusM = if (visible != null) {
+                            val latSpan = abs(visible.northeast.latitude - visible.southwest.latitude) * 111_320.0
+                            val lonSpan = abs(visible.northeast.longitude - visible.southwest.longitude) *
+                                111_320.0 * cos(Math.toRadians(target.latitude)).coerceAtLeast(0.2)
+                            (hypot(latSpan, lonSpan) / 2.0).toInt().coerceIn(2_000, 30_000)
+                        } else {
+                            12_000
+                        }
+                        onSearchGoogleExtra(target.latitude, target.longitude, radiusM)
+                    },
+                    enabled = !state.googleExtraLoading,
+                ) {
+                    Icon(Icons.Default.TravelExplore, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(if (state.googleExtraLoading) "Google…" else "+ Google Maps")
+                }
+                if (state.googleExtraChargers.isNotEmpty()) {
+                    FilledTonalButton(onClick = onClearGoogleExtra) {
+                        Text("×")
+                    }
+                }
+                FilledTonalButton(onClick = onToggleTraffic) {
+                    Icon(Icons.Default.Traffic, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(if (state.mapTrafficEnabled) "Tráfico ON" else "Tráfico")
+                }
+            }
+        }
+    }
+
+    selectedStation?.let { station ->
+        ModalBottomSheet(onDismissRequest = { selectedStation = null }) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text(
+                    text = station.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = listOfNotNull(
+                        String.format(Locale.getDefault(), "%.0f kW", station.maxPowerKw),
+                        station.operator,
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OperationalStatusRow(station = station)
+                if (!station.address.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(station.address!!, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(12.dp))
+                val rel = state.reliabilities[station.id]
+                ReliabilityBox(
+                    reliability = rel,
+                    verifying = station.id in state.verifyingStationIds,
+                    onVerify = { onVerifyStation(station.id) },
+                )
+                Spacer(Modifier.height(12.dp))
+                StationNavButtons(
+                    lat = station.lat,
+                    lon = station.lon,
+                    label = station.name,
+                    isLowReliability = rel?.level == ReliabilityLevel.LOW,
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+
+    selectedGoogleExtra?.let { extra ->
+        val context = LocalContext.current
+        ModalBottomSheet(onDismissRequest = { selectedGoogleExtra = null }) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text(
+                    text = "GOOGLE MAPS (EXTRA)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectroColors.GoogleExtra,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = extra.displayName,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (!extra.address.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(extra.address!!, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(8.dp))
+                val details = buildList {
+                    extra.maxChargeRateKw?.let { add("${it.toInt()} kW") }
+                    if (extra.availableCount != null) {
+                        add("${extra.availableCount}/${extra.totalConnectors ?: "?"} libres en vivo")
+                    }
+                    if ((extra.outOfServiceCount ?: 0) > 0) add("${extra.outOfServiceCount} averiado(s)")
+                    extra.rating?.let { add(String.format(Locale.getDefault(), "%.1f/5 (%d)", it, extra.userRatingCount ?: 0)) }
+                }
+                if (details.isNotEmpty()) {
+                    Text(details.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!extra.googleMapsUri.isNullOrBlank()) {
+                    TextButton(onClick = { ExternalActions.openHttpsUrl(context, extra.googleMapsUri) }) {
+                        Text("Ver reseñas en Google Maps ↗")
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                StationNavButtons(
+                    lat = extra.lat,
+                    lon = extra.lon,
+                    label = extra.displayName,
+                    isLowReliability = extra.isUnavailable,
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}

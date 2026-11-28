@@ -1,0 +1,284 @@
+package es.jualas.electrolineras.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import es.jualas.electrolineras.core.domain.model.GeocodePlace
+import es.jualas.electrolineras.core.domain.model.PlannedStop
+import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
+import es.jualas.electrolineras.core.domain.model.RoutePreference
+import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.ui.components.OperationalStatusRow
+import es.jualas.electrolineras.ui.components.ReliabilityBox
+import es.jualas.electrolineras.ui.components.StationNavButtons
+import es.jualas.electrolineras.ui.theme.ElectroColors
+import es.jualas.electrolineras.viewmodel.ElectrolinerasUiState
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PlanScreen(
+    state: ElectrolinerasUiState,
+    onDestinationQueryChange: (String) -> Unit,
+    onSearchDestination: () -> Unit,
+    onSelectDestination: (GeocodePlace) -> Unit,
+    onSelectPreference: (RoutePreference) -> Unit,
+    onSocChange: (Int) -> Unit,
+    onComputePlan: () -> Unit,
+    onVerifyStation: (String) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text(
+                text = "Planificador de viaje",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Origen: tu posición GPS · ${state.currentVehicle.name}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        item {
+            OutlinedTextField(
+                value = state.destinationQuery,
+                onValueChange = onDestinationQueryChange,
+                label = { Text("Destino (ciudad o dirección)") },
+                singleLine = true,
+                trailingIcon = {
+                    IconButton(onClick = onSearchDestination) {
+                        Icon(Icons.Default.Search, contentDescription = "Buscar destino")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (state.geocodeSuggestions.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        state.geocodeSuggestions.forEachIndexed { idx, place ->
+                            Text(
+                                text = place.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectDestination(place) }
+                                    .padding(12.dp),
+                            )
+                            if (idx < state.geocodeSuggestions.lastIndex) {
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Column {
+                Text(
+                    text = "Batería de salida: ${state.vehicleSocPercent} %",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Slider(
+                    value = state.vehicleSocPercent.toFloat(),
+                    onValueChange = { onSocChange(it.roundToInt()) },
+                    valueRange = 10f..100f,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoutePreference.entries.forEach { pref ->
+                        FilterChip(
+                            selected = pref == state.routePreference,
+                            onClick = { onSelectPreference(pref) },
+                            label = { Text(pref.label) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onComputePlan,
+                    enabled = !state.planLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (state.planLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.size(8.dp))
+                        Text("Calculando con Google Routes…")
+                    } else {
+                        Text("Calcular ruta y paradas")
+                    }
+                }
+            }
+        }
+
+        state.planError?.let { error ->
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = ElectroColors.InactiveBg)) {
+                    Text(
+                        text = error,
+                        color = ElectroColors.Inactive,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+        }
+
+        state.chargingPlan?.let { plan ->
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (plan.reachableWithoutStop) {
+                            ElectroColors.AvailableBg
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                    ),
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = if (plan.reachableWithoutStop) {
+                                "Llegas sin necesidad de parar"
+                            } else {
+                                "${plan.plannedStops.size} parada(s) de recarga planificada(s)"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        val summaryParts = buildList {
+                            plan.routeDistanceKm?.let { add(String.format(Locale.getDefault(), "%.0f km", it)) }
+                            plan.routeDurationMinutes?.let {
+                                val h = it.toInt() / 60
+                                val m = it.toInt() % 60
+                                add(if (h > 0) "${h}h ${m}m" else "${m} min")
+                            }
+                            val finalSoc = plan.projectedSocAtDestinationPct ?: plan.socAtDestinationPct
+                            finalSoc?.let { add(String.format(Locale.getDefault(), "Llegada ~%.0f %%", it)) }
+                        }
+                        if (summaryParts.isNotEmpty()) {
+                            Text(summaryParts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        plan.warnings.forEach { w ->
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "• $w",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ElectroColors.Busy,
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(plan.plannedStops, key = { "stop_${it.order}_${it.station.id}" }) { stop ->
+                PlannedStopCard(
+                    stop = stop,
+                    reliability = state.reliabilities[stop.station.id] ?: stop.reliability,
+                    verifying = stop.station.id in state.verifyingStationIds,
+                    onVerify = { onVerifyStation(stop.station.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlannedStopCard(
+    stop: PlannedStop,
+    reliability: StationReliability?,
+    verifying: Boolean,
+    onVerify: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Parada ${stop.order} · ${stop.station.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = String.format(Locale.getDefault(), "%.0f kW", stop.station.maxPowerKw),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = String.format(
+                    Locale.getDefault(),
+                    "Tramo %.0f km · Llegas con %.0f %% → Sales con %.0f %% (~%.0f min)",
+                    stop.legDistanceKm,
+                    stop.socArrivalPct,
+                    stop.socDeparturePct,
+                    stop.chargeMinutes,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            OperationalStatusRow(station = stop.station)
+            Spacer(Modifier.height(10.dp))
+            ReliabilityBox(
+                reliability = reliability,
+                verifying = verifying,
+                onVerify = onVerify,
+            )
+            Spacer(Modifier.height(10.dp))
+            StationNavButtons(
+                lat = stop.station.lat,
+                lon = stop.station.lon,
+                label = stop.station.name,
+                isLowReliability = reliability?.level == ReliabilityLevel.LOW,
+            )
+        }
+    }
+}

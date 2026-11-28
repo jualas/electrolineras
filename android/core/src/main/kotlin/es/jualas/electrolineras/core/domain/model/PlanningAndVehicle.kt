@@ -1,0 +1,100 @@
+package es.jualas.electrolineras.core.domain.model
+
+enum class PowerPreset(
+    val id: String,
+    val label: String,
+    val minKw: Double?,
+    val maxKw: Double?,
+) {
+    TRIP_100("trip", "≥100 kW", 100.0, null),
+    FAST_50("fast", "≥50 kW", 50.0, null),
+    ALL("all", "Todos", null, null),
+    SLOW_AC("slow", "≤22 kW", null, 22.0),
+    ;
+
+    fun nextForCar(): PowerPreset =
+        when (this) {
+            TRIP_100 -> FAST_50
+            FAST_50 -> ALL
+            else -> TRIP_100
+        }
+
+    companion object {
+        fun fromId(id: String?): PowerPreset =
+            entries.firstOrNull { it.id == id } ?: TRIP_100
+    }
+}
+
+enum class RoutePreference(
+    val apiValue: String,
+    val label: String,
+) {
+    FASTEST("fastest", "Rápida"),
+    ECO("eco", "Eco VE"),
+    SHORTEST("shortest", "Corta"),
+    CONVENTIONAL("conventional", "Sin autovía"),
+}
+
+data class VehicleProfile(
+    val name: String = "Tesla Model 3 RWD",
+    val socPercent: Int = 75,
+    val usableCapacityKwh: Double = 57.5,
+    val consumptionWhPerKm: Double = 155.0,
+    val maxChargePowerKw: Double = 170.0,
+    val reserveSocPercent: Int = 10,
+) {
+    companion object {
+        val TESLA_MODEL_3_RWD = VehicleProfile(
+            name = "Tesla Model 3 RWD",
+            socPercent = 75,
+            usableCapacityKwh = 57.5,
+            consumptionWhPerKm = 155.0,
+            maxChargePowerKw = 170.0,
+        )
+
+        val KIA_PV5_LONG_RANGE = VehicleProfile(
+            name = "Kia PV5 (71 kWh)",
+            socPercent = 80,
+            usableCapacityKwh = 71.2,
+            consumptionWhPerKm = 215.0,
+            maxChargePowerKw = 150.0,
+        )
+
+        val PRESETS = listOf(TESLA_MODEL_3_RWD, KIA_PV5_LONG_RANGE)
+    }
+}
+
+data class GeocodePlace(
+    val lat: Double,
+    val lon: Double,
+    val label: String,
+)
+
+data class PlannedStop(
+    val order: Int,
+    val station: Station,
+    val legDistanceKm: Double,
+    val socArrivalPct: Double,
+    val socDeparturePct: Double,
+    val chargeMinutes: Double,
+    val classification: String,
+    val reliability: StationReliability?,
+)
+
+data class ChargingPlan(
+    val routeDistanceKm: Double?,
+    val routeDurationMinutes: Double?,
+    val rangeKm: Double,
+    val reachableWithoutStop: Boolean,
+    val socAtDestinationPct: Double?,
+    val projectedSocAtDestinationPct: Double?,
+    val plannedStops: List<PlannedStop>,
+    val warnings: List<String>,
+)
+
+data class CarTelemetrySnapshot(
+    val batteryPercent: Float? = null,
+    val rangeRemainingKm: Float? = null,
+    val modelLabel: String? = null,
+    val source: String = "android_car",
+)

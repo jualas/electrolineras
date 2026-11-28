@@ -45,6 +45,11 @@ src/web/android/build/
 src/web/android/app/build/
 src/web/android/local.properties
 src/web/android/app/src/main/assets/public/
+# Android nativo (Kotlin / Jetpack Compose / AAOS)
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
 *.apk
 # img/ — capturas locales para revisión con el asistente (no versionar)
 img/*

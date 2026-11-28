@@ -1,0 +1,234 @@
+package es.jualas.electrolineras.core.data.remote
+
+import es.jualas.electrolineras.core.domain.model.ChargingPlan
+import es.jualas.electrolineras.core.domain.model.Connector
+import es.jualas.electrolineras.core.domain.model.GeocodePlace
+import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
+import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
+import es.jualas.electrolineras.core.domain.model.PlannedStop
+import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
+import es.jualas.electrolineras.core.domain.model.Station
+import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.port.DomainError
+import org.json.JSONArray
+import org.json.JSONObject
+
+object JsonParsers {
+
+    fun parseNearbyStations(rawJson: String): List<Station> = try {
+        val root = JSONObject(rawJson)
+        val results = root.optJSONArray("results") ?: return emptyList()
+        buildList {
+            for (i in 0 until results.length()) {
+                val entry = results.optJSONObject(i) ?: continue
+                val stationObj = entry.optJSONObject("station") ?: continue
+                val distanceKm = entry.optNullableDouble("distance_km")
+                parseStationObject(stationObj, distanceKm)?.let(::add)
+            }
+        }
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando estaciones cercanas", exc)
+    }
+
+    fun parseStationList(rawJson: String): List<Station> = try {
+        val root = JSONObject(rawJson)
+        val stations = root.optJSONArray("stations") ?: return emptyList()
+        buildList {
+            for (i in 0 until stations.length()) {
+                val obj = stations.optJSONObject(i) ?: continue
+                parseStationObject(obj, distanceKm = null)?.let(::add)
+            }
+        }
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando lista de estaciones", exc)
+    }
+
+    fun parseStationReliability(rawJson: String): StationReliability = try {
+        parseReliabilityObject(JSONObject(rawJson))
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando fiabilidad de estación", exc)
+    }
+
+    fun parseGooglePlacesArea(rawJson: String): GooglePlacesAreaResult = try {
+        val root = JSONObject(rawJson)
+        val arr = root.optJSONArray("results") ?: JSONArray()
+        val chargers = buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optNullableString("place_id") ?: continue
+                add(
+                    GoogleExtraCharger(
+                        placeId = id,
+                        displayName = obj.optNullableString("display_name") ?: "Cargador Google Maps",
+                        lat = obj.optDouble("lat", 0.0),
+                        lon = obj.optDouble("lon", 0.0),
+                        distanceKm = obj.optDouble("distance_km", 0.0),
+                        address = obj.optNullableString("address"),
+                        businessStatus = obj.optNullableString("business_status"),
+                        googleMapsUri = obj.optNullableString("google_maps_uri"),
+                        rating = obj.optNullableDouble("rating"),
+                        userRatingCount = obj.optNullableInt("user_rating_count"),
+                        totalConnectors = obj.optNullableInt("total_connectors"),
+                        availableCount = obj.optNullableInt("available_count"),
+                        outOfServiceCount = obj.optNullableInt("out_of_service_count"),
+                        maxChargeRateKw = obj.optNullableDouble("max_charge_rate_kw"),
+                    ),
+                )
+            }
+        }
+        GooglePlacesAreaResult(
+            configured = root.optBoolean("configured", false),
+            totalGoogle = root.optInt("total_google", chargers.size),
+            dedupedLocalCount = root.optInt("deduped_local_count", 0),
+            chargers = chargers,
+        )
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando cargadores extra de Google Maps", exc)
+    }
+
+    fun parseGeocodePlaces(rawJson: String): List<GeocodePlace> = try {
+        val arr = JSONArray(rawJson)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val label = obj.optNullableString("label") ?: continue
+                add(
+                    GeocodePlace(
+                        lat = obj.optDouble("lat", 0.0),
+                        lon = obj.optDouble("lon", 0.0),
+                        label = label,
+                    ),
+                )
+            }
+        }
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando resultados de búsqueda de lugar", exc)
+    }
+
+    fun parseChargingPlan(rawJson: String): ChargingPlan = try {
+        val root = JSONObject(rawJson)
+        val stopsArr = root.optJSONArray("planned_stops") ?: JSONArray()
+        val plannedStops = buildList {
+            for (i in 0 until stopsArr.length()) {
+                val item = stopsArr.optJSONObject(i) ?: continue
+                val stationObj = item.optJSONObject("station") ?: continue
+                val station = parseStationObject(stationObj, distanceKm = null) ?: continue
+                val relObj = item.optJSONObject("reliability")
+                add(
+                    PlannedStop(
+                        order = item.optInt("order", i + 1),
+                        station = station,
+                        legDistanceKm = item.optDouble("leg_distance_km", 0.0),
+                        socArrivalPct = item.optDouble("soc_arrival_pct", 0.0),
+                        socDeparturePct = item.optDouble("soc_departure_pct", 80.0),
+                        chargeMinutes = item.optDouble("charge_minutes", 0.0),
+                        classification = item.optString("classification", "safe"),
+                        reliability = relObj?.let(::parseReliabilityObject),
+                    ),
+                )
+            }
+        }
+        val warningsArr = root.optJSONArray("warnings") ?: JSONArray()
+        val warnings = buildList {
+            for (i in 0 until warningsArr.length()) {
+                val text = warningsArr.optString(i, "").trim()
+                if (text.isNotEmpty()) add(text)
+            }
+        }
+        ChargingPlan(
+            routeDistanceKm = root.optNullableDouble("route_distance_km"),
+            routeDurationMinutes = root.optNullableDouble("route_duration_minutes"),
+            rangeKm = root.optDouble("range_km", 0.0),
+            reachableWithoutStop = root.optBoolean("reachable_without_stop", false),
+            socAtDestinationPct = root.optNullableDouble("soc_at_destination_pct"),
+            projectedSocAtDestinationPct = root.optNullableDouble("projected_soc_at_destination_with_plan"),
+            plannedStops = plannedStops,
+            warnings = warnings,
+        )
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando plan de recarga", exc)
+    }
+
+    private fun parseStationObject(obj: JSONObject, distanceKm: Double?): Station? {
+        val id = obj.optNullableString("id") ?: return null
+        val loc = obj.optJSONObject("location") ?: return null
+        val siteName = obj.optNullableString("site_name")
+        val operator = obj.optNullableString("operator")
+        val connectorsArr = obj.optJSONArray("connectors") ?: JSONArray()
+        val connectors = buildList {
+            for (i in 0 until connectorsArr.length()) {
+                val c = connectorsArr.optJSONObject(i) ?: continue
+                add(
+                    Connector(
+                        type = c.optNullableString("connector_type") ?: "CCS2",
+                        powerKw = c.optDouble("power_kw", 0.0),
+                    ),
+                )
+            }
+        }
+        return Station(
+            id = id,
+            name = siteName ?: operator ?: id,
+            operator = operator,
+            address = loc.optNullableString("address"),
+            lat = loc.optDouble("lat", 0.0),
+            lon = loc.optDouble("lon", 0.0),
+            maxPowerKw = obj.optDouble("max_power_kw", 0.0),
+            connectors = connectors,
+            dynamicStatusRaw = obj.optNullableString("dynamic_status"),
+            dynamicPriceEurKwh = obj.optNullableDouble("dynamic_price_eur_kwh"),
+            dynamicUpdatedAtIso = obj.optNullableString("dynamic_updated_at"),
+            distanceKm = distanceKm,
+        )
+    }
+
+    private fun parseReliabilityObject(obj: JSONObject): StationReliability {
+        val warningsArr = obj.optJSONArray("warnings") ?: JSONArray()
+        val warnings = buildList {
+            for (i in 0 until warningsArr.length()) {
+                val w = warningsArr.optString(i, "").trim()
+                if (w.isNotEmpty()) add(w)
+            }
+        }
+        return StationReliability(
+            stationId = obj.optString("station_id", ""),
+            level = ReliabilityLevel.fromRaw(obj.optNullableString("level")),
+            score = obj.optInt("score", 50),
+            summary = obj.optNullableString("summary") ?: "Estado no disponible",
+            warnings = warnings,
+            connectorCount = obj.optInt("connector_count", 0),
+            singleConnector = obj.optBoolean("single_connector", false),
+            isolatedArea = obj.optBoolean("isolated_area", false),
+            isolationRadiusKm = obj.optDouble("isolation_radius_km", 50.0),
+            backupStationsInRadius = obj.optInt("backup_stations_in_radius", 0),
+            backupStationKm = obj.optNullableDouble("backup_station_km"),
+            backupStationLabel = obj.optNullableString("backup_station_label"),
+            reveStatus = obj.optNullableString("reve_status"),
+            reveAgeMinutes = obj.optNullableDouble("reve_age_minutes"),
+            googleChecked = obj.optBoolean("google_checked", false),
+            googleMatched = obj.optBoolean("google_matched", false),
+            googleStatus = obj.optNullableString("google_status"),
+            googleAvailableCount = obj.optNullableInt("google_available_count"),
+            googleOutOfServiceCount = obj.optNullableInt("google_out_of_service_count"),
+            googleTotalConnectors = obj.optNullableInt("google_total_connectors"),
+            googleRating = obj.optNullableDouble("google_rating"),
+            googleRatingCount = obj.optNullableInt("google_rating_count"),
+            googleMapsUri = obj.optNullableString("google_maps_uri"),
+        )
+    }
+
+    private fun JSONObject.optNullableString(key: String): String? {
+        if (isNull(key)) return null
+        val value = optString(key, "").trim()
+        return value.ifEmpty { null }
+    }
+
+    private fun JSONObject.optNullableDouble(key: String): Double? {
+        if (isNull(key)) return null
+        val value = optDouble(key, Double.NaN)
+        return if (value.isNaN()) null else value
+    }
+
+    private fun JSONObject.optNullableInt(key: String): Int? =
+        if (isNull(key)) null else optInt(key)
+}

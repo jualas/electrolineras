@@ -1,0 +1,240 @@
+package es.jualas.electrolineras.core.data.remote
+
+import es.jualas.electrolineras.core.domain.model.CarTelemetrySnapshot
+import es.jualas.electrolineras.core.domain.model.ChargingPlan
+import es.jualas.electrolineras.core.domain.model.GeocodePlace
+import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
+import es.jualas.electrolineras.core.domain.model.RoutePreference
+import es.jualas.electrolineras.core.domain.model.Station
+import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.VehicleProfile
+import es.jualas.electrolineras.core.domain.port.BoundingBox
+import es.jualas.electrolineras.core.domain.port.DomainError
+import es.jualas.electrolineras.core.domain.port.ElectrolinerasRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+class ElectrolinerasApiClient(
+    private val baseUrlProvider: () -> String,
+    private val privateTokenProvider: () -> String? = { null },
+    private val client: OkHttpClient = defaultHttpClient(),
+) : ElectrolinerasRepository {
+
+    override suspend fun fetchNearbyStations(
+        lat: Double,
+        lon: Double,
+        radiusMeters: Int,
+        minKw: Double?,
+        maxKw: Double?,
+        excludeInactive: Boolean,
+        limit: Int,
+    ): List<Station> {
+        val url = baseUrl("/api/v1/stations/nearby").newBuilder()
+            .addQueryParameter("lat", lat.format6())
+            .addQueryParameter("lon", lon.format6())
+            .addQueryParameter("radius_m", radiusMeters.toString())
+            .addQueryParameter("public_open_only", "true")
+            .addQueryParameter("exclude_inactive", excludeInactive.toString())
+            .addQueryParameter("limit", limit.toString())
+            .apply {
+                if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
+                if (maxKw != null && maxKw > 0.0) addQueryParameter("max_kw", maxKw.format1())
+            }
+            .build()
+        return JsonParsers.parseNearbyStations(executeGet(url.toString()))
+    }
+
+    override suspend fun fetchStationsInBounds(
+        bounds: BoundingBox,
+        minKw: Double?,
+        maxKw: Double?,
+        availableOnly: Boolean,
+        limit: Int,
+    ): List<Station> {
+        val bbox = String.format(
+            Locale.US,
+            "%.5f,%.5f,%.5f,%.5f",
+            bounds.west,
+            bounds.south,
+            bounds.east,
+            bounds.north,
+        )
+        val url = baseUrl("/api/v1/stations").newBuilder()
+            .addQueryParameter("format", "json")
+            .addQueryParameter("bbox", bbox)
+            .addQueryParameter("public_open_only", "true")
+            .addQueryParameter("limit", limit.toString())
+            .apply {
+                if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
+                if (maxKw != null && maxKw > 0.0) addQueryParameter("max_kw", maxKw.format1())
+                if (availableOnly) addQueryParameter("available_only", "true")
+            }
+            .build()
+        return JsonParsers.parseStationList(executeGet(url.toString()))
+    }
+
+    override suspend fun fetchStationReliability(
+        stationId: String,
+        verifyGoogle: Boolean,
+    ): StationReliability {
+        val url = baseUrl("/api/v1/stations").newBuilder()
+            .addPathSegment(stationId)
+            .addPathSegment("reliability")
+            .addQueryParameter("verify_google", verifyGoogle.toString())
+            .build()
+        return JsonParsers.parseStationReliability(executeGet(url.toString()))
+    }
+
+    override suspend fun fetchGooglePlacesExtra(
+        lat: Double,
+        lon: Double,
+        radiusMeters: Int,
+        minKw: Double?,
+    ): GooglePlacesAreaResult {
+        val url = baseUrl("/api/v1/stations/google-places").newBuilder()
+            .addQueryParameter("lat", lat.format6())
+            .addQueryParameter("lon", lon.format6())
+            .addQueryParameter("radius_m", radiusMeters.coerceIn(500, 50_000).toString())
+            .addQueryParameter("only_missing_local", "true")
+            .addQueryParameter("exclude_closed", "true")
+            .apply {
+                if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
+            }
+            .build()
+        return JsonParsers.parseGooglePlacesArea(executeGet(url.toString()))
+    }
+
+    override suspend fun geocodePlace(query: String, limit: Int): List<GeocodePlace> {
+        val url = baseUrl("/api/v1/meta/geocode").newBuilder()
+            .addQueryParameter("q", query.trim())
+            .addQueryParameter("limit", limit.toString())
+            .build()
+        return JsonParsers.parseGeocodePlaces(executeGet(url.toString()))
+    }
+
+    override suspend fun fetchChargingPlan(
+        originLat: Double,
+        originLon: Double,
+        destinationLat: Double,
+        destinationLon: Double,
+        vehicle: VehicleProfile,
+        preference: RoutePreference,
+        minKw: Double?,
+    ): ChargingPlan {
+        val url = baseUrl("/api/v1/stations/charging-plan").newBuilder()
+            .addQueryParameter("origin_lat", originLat.format6())
+            .addQueryParameter("origin_lon", originLon.format6())
+            .addQueryParameter("dest_lat", destinationLat.format6())
+            .addQueryParameter("dest_lon", destinationLon.format6())
+            .addQueryParameter("soc_percent", vehicle.socPercent.toString())
+            .addQueryParameter("usable_capacity_kwh", vehicle.usableCapacityKwh.format1())
+            .addQueryParameter("consumption_wh_per_km", vehicle.consumptionWhPerKm.format1())
+            .addQueryParameter("max_charge_power_kw", vehicle.maxChargePowerKw.format1())
+            .addQueryParameter("reserve_soc_percent", vehicle.reserveSocPercent.toString())
+            .addQueryParameter("route_preference", preference.apiValue)
+            .addQueryParameter("include_route", "false")
+            .apply {
+                if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
+            }
+            .build()
+        return JsonParsers.parseChargingPlan(executeGet(url.toString()))
+    }
+
+    override suspend fun pushVehicleTelemetry(
+        lat: Double,
+        lon: Double,
+        snapshot: CarTelemetrySnapshot,
+    ): Boolean {
+        val token = privateTokenProvider()?.trim().orEmpty()
+        val battery = snapshot.batteryPercent ?: return false
+        if (token.isEmpty()) return false
+
+        val bodyJson = JSONObject().apply {
+            put("lat", lat)
+            put("lon", lon)
+            put("battery_level_pct", battery.toDouble())
+            snapshot.rangeRemainingKm?.takeIf { it > 0f }?.let {
+                put("est_battery_range_km", it.toDouble())
+            }
+            snapshot.modelLabel?.takeIf { it.isNotBlank() }?.let {
+                put("car_model_label", it.trim())
+                put("display_name", it.trim())
+            }
+            put("source", snapshot.source)
+        }
+
+        return withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(baseUrl("/api/v1/private/telemetry/ingest"))
+                .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .header("Accept", "application/json")
+                .header("X-Private-Token", token)
+                .build()
+            try {
+                client.newCall(request).execute().use { response ->
+                    response.isSuccessful
+                }
+            } catch (_: IOException) {
+                false
+            }
+        }
+    }
+
+    private suspend fun executeGet(url: String): String = withContext(Dispatchers.IO) {
+        val builder = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept", "application/json")
+        privateTokenProvider()?.trim()?.takeIf { it.isNotEmpty() }?.let { token ->
+            builder.header("X-Private-Token", token)
+        }
+        try {
+            client.newCall(builder.build()).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw DomainError.Api(
+                        response.code,
+                        "El servidor respondió con error HTTP ${response.code}",
+                    )
+                }
+                body
+            }
+        } catch (err: DomainError) {
+            throw err
+        } catch (exc: IOException) {
+            throw DomainError.Network("Sin conexión con el servidor de Electrolineras", exc)
+        }
+    }
+
+    private fun baseUrl(path: String) =
+        (baseUrlProvider().trimEnd('/') + path).toHttpUrl()
+
+    private fun Double.format6(): String = String.format(Locale.US, "%.6f", this)
+    private fun Double.format1(): String = String.format(Locale.US, "%.1f", this)
+
+    companion object {
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        fun create(
+            baseUrlProvider: () -> String,
+            privateTokenProvider: () -> String? = { null },
+        ): ElectrolinerasRepository = ElectrolinerasApiClient(
+            baseUrlProvider = baseUrlProvider,
+            privateTokenProvider = privateTokenProvider,
+        )
+
+        fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+}

@@ -1,0 +1,5 @@
+# Copiar a android/local.properties (ignorado en git) y rellenar en local.
+# En Google Cloud Console (electrolineras-maps): activar "Maps SDK for Android"
+# y restringir la clave al paquete es.jualas.electrolineras + huella SHA-1.
+MAPS_API_KEY=CHANGE_ME
+ELECTRO_API_BASE_URL=https://electro.jualas.es

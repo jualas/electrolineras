@@ -1,0 +1,29 @@
+---
+description: Arquitectura multimódulo Android nativo (Kotlin + Compose + Android Auto / AAOS Kia PV5)
+globs:
+  - "android/**"
+alwaysApply: false
+---
+
+# Reglas de arquitectura — Android nativo (`android/`)
+
+Si algo discrepa, manda el ADR [0001-android-nativo-aaos.md](docs/architecture/0001-android-nativo-aaos.md).
+
+## Módulos y dependencias permitidas
+
+- `:core` (Kotlin JVM puro):
+  - `domain/` contiene modelos inmutables, enums de estado operativo, puertos (`ElectrolinerasRepository`) y `DomainError`. **Prohibido** importar `android.*`, `androidx.*`, `okhttp3.*`, `org.json.*` o `data.*`.
+  - `data/` implementa los puertos contra la API REST (`https://electro.jualas.es`) y traduce errores al borde.
+- `:car` (Android Library):
+  - Solo depende de `:core` y `androidx.car.app`. Contiene `ElectrolinerasCarAppService`, pantallas de coche (`NearbyChargersScreen`, `StationDetailScreen`) y `CarTelemetryManager` (AAOS / Kia PV5).
+- `:mobile` (App teléfono):
+  - Jetpack Compose + Material 3 + Google Maps SDK for Android. Depende de `:core` y `:car`.
+  - Navegación orientada al móvil con barra inferior (`Cercano`, `Mapa`, `Planificar`, `Vehículo`).
+- `:automotive` (App AAOS nativa — Kia PV5):
+  - Depende solo de `:core` y `:car`. **Nunca** depende de `:mobile`.
+
+## Reglas obligatorias
+
+- Secretos (`MAPS_API_KEY`, tokens privados) solo en `android/local.properties` (ignorado) o `EncryptedSharedPreferences`/preferencias del dispositivo; nunca en código fuente ni en `AndroidManifest.xml` literal.
+- Cargadores inactivos (`OUTOFORDER`, `INOPERATIVE`, `REMOVED`) excluidos por defecto en cercanía y conducción; siempre distinguir los 4 estados operativos (`AVAILABLE`, `BUSY`, `INACTIVE`, `UNCONFIRMED`).
+- Verificación obligatoria tras cambios: `./gradlew :core:test :car:testDebugUnitTest :mobile:assembleDebug :automotive:assembleDebug`.
