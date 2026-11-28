@@ -111,11 +111,12 @@ fun MapScreen(
         position = CameraPosition.fromLatLngZoom(initialLatLng, if (state.location != null) 12f else 6.2f)
     }
 
+    var mapLoaded by remember { mutableStateOf(false) }
     var selectedStation by remember { mutableStateOf<Station?>(null) }
     var selectedGoogleExtra by remember { mutableStateOf<GoogleExtraCharger?>(null) }
 
-    LaunchedEffect(cameraPositionState.isMoving, state.powerPreset) {
-        if (!cameraPositionState.isMoving) {
+    LaunchedEffect(mapLoaded, cameraPositionState.isMoving, state.powerPreset) {
+        if (mapLoaded && !cameraPositionState.isMoving) {
             val visible = cameraPositionState.projection?.visibleRegion?.latLngBounds
             if (visible != null) {
                 onBoundsChanged(
@@ -134,6 +135,7 @@ fun MapScreen(
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
             cameraPositionState = cameraPositionState,
+            onMapLoaded = { mapLoaded = true },
             properties = MapProperties(
                 isMyLocationEnabled = state.hasLocationPermission,
                 isTrafficEnabled = state.mapTrafficEnabled,
