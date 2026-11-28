@@ -76,7 +76,7 @@ fun NearbyScreen(
                         Text(
                             text = when {
                                 state.locating -> "Obteniendo señal GPS…"
-                                state.location != null -> "Activos en 50 km · excluye averiados"
+                                state.location != null -> "Activos cercanos (10 km, respaldo 50 km) · sin averiados"
                                 else -> "GPS necesario para ordenar por distancia"
                             },
                             style = MaterialTheme.typography.bodySmall,

@@ -30,6 +30,15 @@ object JsonParsers {
         throw DomainError.Parse("Error interpretando estaciones cercanas", exc)
     }
 
+    fun parseNearestLiveStation(rawJson: String): Station? = try {
+        val root = JSONObject(rawJson)
+        val stationObj = root.optJSONObject("station") ?: return null
+        val distanceKm = root.optNullableDouble("distance_km")
+        parseStationObject(stationObj, distanceKm)
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando cargador más cercano", exc)
+    }
+
     fun parseStationList(rawJson: String): List<Station> = try {
         val root = JSONObject(rawJson)
         val stations = root.optJSONArray("stations") ?: return emptyList()

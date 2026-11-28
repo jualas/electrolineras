@@ -38,10 +38,13 @@ class ElectrolinerasApiClient(
         excludeInactive: Boolean,
         limit: Int,
     ): List<Station> {
+        // /stations/nearby admite hasta 10 000 m; si no devuelve resultados en carretera/sierra,
+        // hacemos fallback a /stations/nearest-live (hasta 50 km).
+        val clampedRadius = radiusMeters.coerceIn(500, MAX_NEARBY_RADIUS_M)
         val url = baseUrl("/api/v1/stations/nearby").newBuilder()
             .addQueryParameter("lat", lat.format6())
             .addQueryParameter("lon", lon.format6())
-            .addQueryParameter("radius_m", radiusMeters.toString())
+            .addQueryParameter("radius_m", clampedRadius.toString())
             .addQueryParameter("public_open_only", "true")
             .addQueryParameter("exclude_inactive", excludeInactive.toString())
             .addQueryParameter("limit", limit.toString())
@@ -50,7 +53,40 @@ class ElectrolinerasApiClient(
                 if (maxKw != null && maxKw > 0.0) addQueryParameter("max_kw", maxKw.format1())
             }
             .build()
-        return JsonParsers.parseNearbyStations(executeGet(url.toString()))
+        val nearby = JsonParsers.parseNearbyStations(executeGet(url.toString()))
+        if (nearby.isNotEmpty() || radiusMeters <= MAX_NEARBY_RADIUS_M) {
+            return nearby
+        }
+        return fetchNearestLiveFallback(
+            lat = lat,
+            lon = lon,
+            radiusMeters = radiusMeters.coerceIn(MAX_NEARBY_RADIUS_M, MAX_LIVE_RADIUS_M),
+            minKw = minKw,
+            maxKw = maxKw,
+            excludeInactive = excludeInactive,
+        )
+    }
+
+    private suspend fun fetchNearestLiveFallback(
+        lat: Double,
+        lon: Double,
+        radiusMeters: Int,
+        minKw: Double?,
+        maxKw: Double?,
+        excludeInactive: Boolean,
+    ): List<Station> {
+        val url = baseUrl("/api/v1/stations/nearest-live").newBuilder()
+            .addQueryParameter("lat", lat.format6())
+            .addQueryParameter("lon", lon.format6())
+            .addQueryParameter("radius_m", radiusMeters.toString())
+            .addQueryParameter("public_open_only", "true")
+            .addQueryParameter("exclude_inactive", excludeInactive.toString())
+            .apply {
+                if (minKw != null) addQueryParameter("min_kw", minKw.format1())
+                if (maxKw != null && maxKw > 0.0) addQueryParameter("max_kw", maxKw.format1())
+            }
+            .build()
+        return JsonParsers.parseNearestLiveStation(executeGet(url.toString()))?.let(::listOf) ?: emptyList()
     }
 
     override suspend fun fetchStationsInBounds(
@@ -223,6 +259,8 @@ class ElectrolinerasApiClient(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private const val MAX_NEARBY_RADIUS_M = 10_000
+        private const val MAX_LIVE_RADIUS_M = 100_000
 
         fun create(
             baseUrlProvider: () -> String,
