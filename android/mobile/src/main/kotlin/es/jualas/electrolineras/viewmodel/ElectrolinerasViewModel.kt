@@ -45,6 +45,7 @@ data class ElectrolinerasUiState(
     val selectedDestination: GeocodePlace? = null,
     val routePreference: RoutePreference = RoutePreference.ECO,
     val chargingPlan: ChargingPlan? = null,
+    val planFocusNonce: Int = 0,
     val planLoading: Boolean = false,
     val planError: String? = null,
     val vehiclePresetIndex: Int = 0,
@@ -252,8 +253,19 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun selectRoutePreference(pref: RoutePreference) {
+    fun selectRoutePreference(pref: RoutePreference, recomputeIfReady: Boolean = false) {
         _uiState.update { it.copy(routePreference = pref) }
+        if (recomputeIfReady && _uiState.value.selectedDestination != null && _uiState.value.location != null) {
+            computeChargingPlan()
+        }
+    }
+
+    fun clearChargingPlan() {
+        _uiState.update { it.copy(chargingPlan = null, planError = null) }
+    }
+
+    fun requestFocusPlanOnMap() {
+        _uiState.update { it.copy(planFocusNonce = it.planFocusNonce + 1) }
     }
 
     fun computeChargingPlan() {
@@ -286,6 +298,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                 _uiState.update {
                     it.copy(
                         chargingPlan = plan,
+                        planFocusNonce = it.planFocusNonce + 1,
                         planLoading = false,
                         planError = null,
                         reliabilities = it.reliabilities + relMap,

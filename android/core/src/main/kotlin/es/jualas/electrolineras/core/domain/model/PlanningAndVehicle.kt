@@ -70,6 +70,18 @@ data class GeocodePlace(
     val label: String,
 )
 
+data class RoutePoint(
+    val lat: Double,
+    val lon: Double,
+)
+
+data class RouteVariantSummary(
+    val preference: RoutePreference,
+    val distanceKm: Double?,
+    val durationMinutes: Double?,
+    val points: List<RoutePoint>,
+)
+
 data class PlannedStop(
     val order: Int,
     val station: Station,
@@ -82,12 +94,17 @@ data class PlannedStop(
 )
 
 data class ChargingPlan(
+    val origin: RoutePoint? = null,
+    val destination: RoutePoint? = null,
+    val activePreference: RoutePreference = RoutePreference.FASTEST,
     val routeDistanceKm: Double?,
     val routeDurationMinutes: Double?,
     val rangeKm: Double,
     val reachableWithoutStop: Boolean,
     val socAtDestinationPct: Double?,
     val projectedSocAtDestinationPct: Double?,
+    val routePoints: List<RoutePoint> = emptyList(),
+    val variants: List<RouteVariantSummary> = emptyList(),
     val plannedStops: List<PlannedStop>,
     val warnings: List<String>,
 )

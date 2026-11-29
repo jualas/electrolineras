@@ -11,14 +11,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -32,23 +35,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerState
+import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import es.jualas.electrolineras.BuildConfig
 import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
 import es.jualas.electrolineras.core.domain.model.OperationalStatus
+import es.jualas.electrolineras.core.domain.model.PlannedStop
 import es.jualas.electrolineras.core.domain.model.PowerPreset
 import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
+import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.port.BoundingBox
 import es.jualas.electrolineras.platform.ExternalActions
@@ -72,6 +81,7 @@ fun MapScreen(
     onToggleTraffic: () -> Unit,
     onSearchGoogleExtra: (Double, Double, Int) -> Unit,
     onClearGoogleExtra: () -> Unit,
+    onClearPlan: () -> Unit,
     onVerifyStation: (String) -> Unit,
 ) {
     if (BuildConfig.MAPS_API_KEY.isBlank()) {
@@ -113,7 +123,39 @@ fun MapScreen(
 
     var mapLoaded by remember { mutableStateOf(false) }
     var selectedStation by remember { mutableStateOf<Station?>(null) }
+    var selectedPlannedStop by remember { mutableStateOf<PlannedStop?>(null) }
     var selectedGoogleExtra by remember { mutableStateOf<GoogleExtraCharger?>(null) }
+
+    val plan = state.chargingPlan
+
+    LaunchedEffect(mapLoaded, plan, state.planFocusNonce) {
+        if (!mapLoaded || plan == null) return@LaunchedEffect
+        val builder = LatLngBounds.Builder()
+        var count = 0
+        plan.origin?.let {
+            builder.include(LatLng(it.lat, it.lon))
+            count++
+        }
+        plan.destination?.let {
+            builder.include(LatLng(it.lat, it.lon))
+            count++
+        }
+        plan.routePoints.forEach {
+            builder.include(LatLng(it.lat, it.lon))
+            count++
+        }
+        plan.plannedStops.forEach {
+            builder.include(LatLng(it.station.lat, it.station.lon))
+            count++
+        }
+        if (count >= 2) {
+            try {
+                cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(builder.build(), 110))
+            } catch (_: Exception) {
+                // Si la vista aún no tiene tamaño, ignorar encuadre animado
+            }
+        }
+    }
 
     LaunchedEffect(mapLoaded, cameraPositionState.isMoving, state.powerPreset) {
         if (mapLoaded && !cameraPositionState.isMoving) {
@@ -145,7 +187,85 @@ fun MapScreen(
                 zoomControlsEnabled = false,
             ),
         ) {
+            // 1. Rutas alternativas en gris de fondo
+            if (plan != null) {
+                plan.variants
+                    .filter { it.preference != plan.activePreference && it.points.size >= 2 }
+                    .forEach { alt ->
+                        Polyline(
+                            points = alt.points.map { LatLng(it.lat, it.lon) },
+                            color = Color(0x9964748B),
+                            width = 9f,
+                            zIndex = 2f,
+                        )
+                    }
+
+                // 2. Ruta activa destacada (verde en Eco VE, azul eléctrico en el resto)
+                if (plan.routePoints.size >= 2) {
+                    val activeLatLngs = plan.routePoints.map { LatLng(it.lat, it.lon) }
+                    val activeColor = if (plan.activePreference == RoutePreference.ECO) {
+                        Color(0xFF059669)
+                    } else {
+                        Color(0xFF2563EB)
+                    }
+                    Polyline(
+                        points = activeLatLngs,
+                        color = Color.White,
+                        width = 18f,
+                        zIndex = 4f,
+                    )
+                    Polyline(
+                        points = activeLatLngs,
+                        color = activeColor,
+                        width = 11f,
+                        zIndex = 5f,
+                    )
+                }
+
+                // 3. Marcadores de Origen, Destino y Paradas planificadas
+                plan.origin?.let { orig ->
+                    Marker(
+                        state = MarkerState(position = LatLng(orig.lat, orig.lon)),
+                        title = "Origen",
+                        icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN),
+                        zIndex = 8f,
+                    )
+                }
+                plan.destination?.let { dest ->
+                    Marker(
+                        state = MarkerState(position = LatLng(dest.lat, dest.lon)),
+                        title = state.selectedDestination?.label ?: "Destino",
+                        icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ROSE),
+                        zIndex = 8f,
+                    )
+                }
+                plan.plannedStops.forEach { stop ->
+                    Marker(
+                        state = MarkerState(position = LatLng(stop.station.lat, stop.station.lon)),
+                        title = "Parada ${stop.order} · ${stop.station.name}",
+                        snippet = String.format(
+                            Locale.getDefault(),
+                            "%.0f kW · llegada %.0f%% → salida %.0f%% (~%.0f min)",
+                            stop.station.maxPowerKw,
+                            stop.socArrivalPct,
+                            stop.socDeparturePct,
+                            stop.chargeMinutes,
+                        ),
+                        icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_BLUE),
+                        zIndex = 10f,
+                        onClick = {
+                            selectedGoogleExtra = null
+                            selectedStation = stop.station
+                            selectedPlannedStop = stop
+                            true
+                        },
+                    )
+                }
+            }
+
+            val plannedIds = remember(plan) { plan?.plannedStops?.map { it.station.id }?.toSet().orEmpty() }
             state.mapStations.forEach { station ->
+                if (station.id in plannedIds) return@forEach
                 val hue = when (station.operationalStatus) {
                     OperationalStatus.AVAILABLE -> BitmapDescriptorFactory.HUE_GREEN
                     OperationalStatus.BUSY -> BitmapDescriptorFactory.HUE_ORANGE
@@ -159,6 +279,7 @@ fun MapScreen(
                     icon = BitmapDescriptorFactory.defaultMarker(hue),
                     onClick = {
                         selectedGoogleExtra = null
+                        selectedPlannedStop = null
                         selectedStation = station
                         true
                     },
@@ -181,18 +302,65 @@ fun MapScreen(
             }
         }
 
-        // Barra superior de chips de potencia
-        Surface(
+        // Barra superior de chips de potencia + resumen de ruta activa si existe
+        Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .padding(12.dp),
-            shape = MaterialTheme.shapes.medium,
-            tonalElevation = 4.dp,
-            shadowElevation = 4.dp,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                PowerFilterChips(selected = state.powerPreset, onSelect = onSelectPower)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    PowerFilterChips(selected = state.powerPreset, onSelect = onSelectPower)
+                }
+            }
+            if (plan != null) {
+                val routeSummary = buildList {
+                    add(plan.activePreference.label)
+                    plan.routeDistanceKm?.let { add(String.format(Locale.getDefault(), "%.0f km", it)) }
+                    plan.routeDurationMinutes?.let {
+                        val h = it.toInt() / 60
+                        val m = it.toInt() % 60
+                        add(if (h > 0) "${h}h ${m}m" else "${m} min")
+                    }
+                    add(
+                        if (plan.plannedStops.isEmpty()) "Sin paradas" else "${plan.plannedStops.size} parada(s)",
+                    )
+                }.joinToString(" · ")
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (plan.activePreference == RoutePreference.ECO) {
+                            ElectroColors.AvailableBg
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = routeSummary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = onClearPlan) {
+                            Icon(Icons.Default.Close, contentDescription = "Ocultar ruta")
+                        }
+                    }
+                }
             }
         }
 
@@ -249,8 +417,29 @@ fun MapScreen(
     }
 
     selectedStation?.let { station ->
-        ModalBottomSheet(onDismissRequest = { selectedStation = null }) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                selectedStation = null
+                selectedPlannedStop = null
+            },
+        ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                selectedPlannedStop?.let { stop ->
+                    Text(
+                        text = String.format(
+                            Locale.getDefault(),
+                            "PARADA %d · Llegada %.0f %% → Salida %.0f %% (~%.0f min)",
+                            stop.order,
+                            stop.socArrivalPct,
+                            stop.socDeparturePct,
+                            stop.chargeMinutes,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 Text(
                     text = station.name,
                     style = MaterialTheme.typography.titleLarge,

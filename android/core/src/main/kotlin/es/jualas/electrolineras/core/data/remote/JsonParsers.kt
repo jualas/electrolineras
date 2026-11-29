@@ -7,6 +7,9 @@ import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
 import es.jualas.electrolineras.core.domain.model.PlannedStop
 import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
+import es.jualas.electrolineras.core.domain.model.RoutePoint
+import es.jualas.electrolineras.core.domain.model.RoutePreference
+import es.jualas.electrolineras.core.domain.model.RouteVariantSummary
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
 import es.jualas.electrolineras.core.domain.port.DomainError
@@ -144,18 +147,105 @@ object JsonParsers {
                 if (text.isNotEmpty()) add(text)
             }
         }
+        val activePref = parseRoutePreference(root.optNullableString("route_preference"))
+        val mainPoints = parseGeoJsonLineString(
+            root.optJSONObject("route_geometry") ?: root.optJSONObject("preview_route_geometry"),
+        )
+        val variants = buildList {
+            addVariantIfPresent(
+                this,
+                RoutePreference.FASTEST,
+                root.optNullableDouble("route_fastest_distance_km"),
+                root.optNullableDouble("route_fastest_duration_minutes"),
+                parseGeoJsonLineString(root.optJSONObject("route_fastest_geometry")),
+            )
+            addVariantIfPresent(
+                this,
+                RoutePreference.ECO,
+                root.optNullableDouble("route_eco_distance_km"),
+                root.optNullableDouble("route_eco_duration_minutes"),
+                parseGeoJsonLineString(root.optJSONObject("route_eco_geometry")),
+            )
+            addVariantIfPresent(
+                this,
+                RoutePreference.SHORTEST,
+                root.optNullableDouble("route_shortest_distance_km"),
+                root.optNullableDouble("route_shortest_duration_minutes"),
+                parseGeoJsonLineString(root.optJSONObject("route_shortest_geometry")),
+            )
+            addVariantIfPresent(
+                this,
+                RoutePreference.CONVENTIONAL,
+                root.optNullableDouble("route_conventional_distance_km"),
+                root.optNullableDouble("route_conventional_duration_minutes"),
+                parseGeoJsonLineString(root.optJSONObject("route_conventional_geometry")),
+            )
+        }
+        val resolvedMainPoints = mainPoints.ifEmpty {
+            variants.firstOrNull { it.preference == activePref }?.points.orEmpty()
+        }
         ChargingPlan(
+            origin = parseEndpoint(root.optJSONObject("origin")),
+            destination = parseEndpoint(root.optJSONObject("destination")),
+            activePreference = activePref,
             routeDistanceKm = root.optNullableDouble("route_distance_km"),
             routeDurationMinutes = root.optNullableDouble("route_duration_minutes"),
             rangeKm = root.optDouble("range_km", 0.0),
             reachableWithoutStop = root.optBoolean("reachable_without_stop", false),
             socAtDestinationPct = root.optNullableDouble("soc_at_destination_pct"),
             projectedSocAtDestinationPct = root.optNullableDouble("projected_soc_at_destination_with_plan"),
+            routePoints = resolvedMainPoints,
+            variants = variants,
             plannedStops = plannedStops,
             warnings = warnings,
         )
     } catch (exc: Exception) {
         throw DomainError.Parse("Error interpretando plan de recarga", exc)
+    }
+
+    private fun addVariantIfPresent(
+        target: MutableList<RouteVariantSummary>,
+        preference: RoutePreference,
+        distanceKm: Double?,
+        durationMinutes: Double?,
+        points: List<RoutePoint>,
+    ) {
+        if (distanceKm != null || durationMinutes != null || points.isNotEmpty()) {
+            target.add(
+                RouteVariantSummary(
+                    preference = preference,
+                    distanceKm = distanceKm,
+                    durationMinutes = durationMinutes,
+                    points = points,
+                ),
+            )
+        }
+    }
+
+    private fun parseRoutePreference(raw: String?): RoutePreference =
+        RoutePreference.entries.firstOrNull { it.apiValue.equals(raw?.trim(), ignoreCase = true) }
+            ?: RoutePreference.FASTEST
+
+    private fun parseEndpoint(obj: JSONObject?): RoutePoint? {
+        if (obj == null) return null
+        val lat = obj.optNullableDouble("lat") ?: return null
+        val lon = obj.optNullableDouble("lon") ?: return null
+        return RoutePoint(lat = lat, lon = lon)
+    }
+
+    private fun parseGeoJsonLineString(obj: JSONObject?): List<RoutePoint> {
+        val coords = obj?.optJSONArray("coordinates") ?: return emptyList()
+        return buildList(coords.length()) {
+            for (i in 0 until coords.length()) {
+                val pair = coords.optJSONArray(i) ?: continue
+                if (pair.length() < 2) continue
+                val lon = pair.optDouble(0, Double.NaN)
+                val lat = pair.optDouble(1, Double.NaN)
+                if (!lat.isNaN() && !lon.isNaN()) {
+                    add(RoutePoint(lat = lat, lon = lon))
+                }
+            }
+        }
     }
 
     private fun parseStationObject(obj: JSONObject, distanceKm: Double?): Station? {

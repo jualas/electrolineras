@@ -103,4 +103,48 @@ class JsonParsersTest {
         assertEquals(1, area.chargers.size)
         assertFalse(area.chargers.first().isUnavailable)
     }
+
+    @Test
+    fun parsesChargingPlanGeometryAndRouteVariants() {
+        val planJson = """
+            {
+              "origin": { "lat": 37.18, "lon": -3.60 },
+              "destination": { "lat": 40.41, "lon": -3.70 },
+              "route_preference": "eco",
+              "route_distance_km": 418.5,
+              "route_duration_minutes": 252.0,
+              "range_km": 320.0,
+              "reachable_without_stop": false,
+              "soc_at_destination_pct": 0.0,
+              "projected_soc_at_destination_with_plan": 24.0,
+              "route_geometry": {
+                "type": "LineString",
+                "coordinates": [[-3.60, 37.18], [-3.65, 38.80], [-3.70, 40.41]]
+              },
+              "route_fastest_distance_km": 422.0,
+              "route_fastest_duration_minutes": 244.0,
+              "route_fastest_geometry": {
+                "type": "LineString",
+                "coordinates": [[-3.60, 37.18], [-3.50, 38.90], [-3.70, 40.41]]
+              },
+              "route_eco_distance_km": 418.5,
+              "route_eco_duration_minutes": 252.0,
+              "route_eco_geometry": {
+                "type": "LineString",
+                "coordinates": [[-3.60, 37.18], [-3.65, 38.80], [-3.70, 40.41]]
+              },
+              "route_shortest_distance_km": 409.2,
+              "route_shortest_duration_minutes": 278.0,
+              "planned_stops": [],
+              "warnings": []
+            }
+        """.trimIndent()
+
+        val plan = JsonParsers.parseChargingPlan(planJson)
+        assertEquals(3, plan.routePoints.size)
+        assertEquals(37.18, plan.routePoints.first().lat, 0.001)
+        assertEquals(-3.60, plan.routePoints.first().lon, 0.001)
+        assertEquals(3, plan.variants.size)
+        assertEquals(418.5, plan.routeDistanceKm ?: 0.0, 0.01)
+    }
 }

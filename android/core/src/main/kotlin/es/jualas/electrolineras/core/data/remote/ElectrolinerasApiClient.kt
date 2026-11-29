@@ -177,7 +177,7 @@ class ElectrolinerasApiClient(
             .addQueryParameter("max_charge_power_kw", vehicle.maxChargePowerKw.format1())
             .addQueryParameter("reserve_soc_percent", vehicle.reserveSocPercent.toString())
             .addQueryParameter("route_preference", preference.apiValue)
-            .addQueryParameter("include_route", "false")
+            .addQueryParameter("include_route", "true")
             .apply {
                 if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
             }

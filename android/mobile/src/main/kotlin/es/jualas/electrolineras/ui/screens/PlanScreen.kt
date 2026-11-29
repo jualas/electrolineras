@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -26,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -54,9 +56,11 @@ fun PlanScreen(
     onDestinationQueryChange: (String) -> Unit,
     onSearchDestination: () -> Unit,
     onSelectDestination: (GeocodePlace) -> Unit,
-    onSelectPreference: (RoutePreference) -> Unit,
+    onSelectPreference: (RoutePreference, Boolean) -> Unit,
     onSocChange: (Int) -> Unit,
     onComputePlan: () -> Unit,
+    onViewRouteOnMap: () -> Unit,
+    onClearPlan: () -> Unit,
     onVerifyStation: (String) -> Unit,
 ) {
     LazyColumn(
@@ -130,7 +134,7 @@ fun PlanScreen(
                     RoutePreference.entries.forEach { pref ->
                         FilterChip(
                             selected = pref == state.routePreference,
-                            onClick = { onSelectPreference(pref) },
+                            onClick = { onSelectPreference(pref, state.chargingPlan != null) },
                             label = { Text(pref.label) },
                         )
                     }
@@ -199,6 +203,54 @@ fun PlanScreen(
                         }
                         if (summaryParts.isNotEmpty()) {
                             Text(summaryParts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (plan.variants.size > 1) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Comparativa de rutas (toca para cambiar):",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                plan.variants.forEach { variant ->
+                                    val vLabel = buildString {
+                                        append(variant.preference.label)
+                                        variant.distanceKm?.let { append(String.format(Locale.getDefault(), " %.0f km", it)) }
+                                        variant.durationMinutes?.let {
+                                            val vh = it.toInt() / 60
+                                            val vm = it.toInt() % 60
+                                            append(if (vh > 0) " · ${vh}h ${vm}m" else " · ${vm}m")
+                                        }
+                                    }
+                                    FilterChip(
+                                        selected = variant.preference == plan.activePreference,
+                                        onClick = {
+                                            if (variant.preference != plan.activePreference) {
+                                                onSelectPreference(variant.preference, true)
+                                            }
+                                        },
+                                        label = { Text(vLabel, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = onViewRouteOnMap,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("Ver ruta en el mapa")
+                            }
+                            OutlinedButton(onClick = onClearPlan) {
+                                Text("Limpiar")
+                            }
                         }
                         plan.warnings.forEach { w ->
                             Spacer(Modifier.height(4.dp))

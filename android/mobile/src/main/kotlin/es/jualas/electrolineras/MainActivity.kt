@@ -119,6 +119,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                     onToggleTraffic = vm::toggleTraffic,
                     onSearchGoogleExtra = vm::searchGoogleExtraAt,
                     onClearGoogleExtra = vm::clearGoogleExtra,
+                    onClearPlan = vm::clearChargingPlan,
                     onVerifyStation = vm::verifyStation,
                 )
 
@@ -130,6 +131,11 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                     onSelectPreference = vm::selectRoutePreference,
                     onSocChange = vm::updateVehicleSoc,
                     onComputePlan = vm::computeChargingPlan,
+                    onViewRouteOnMap = {
+                        vm.requestFocusPlanOnMap()
+                        activeTab = MobileTab.MAP
+                    },
+                    onClearPlan = vm::clearChargingPlan,
                     onVerifyStation = vm::verifyStation,
                 )
 
