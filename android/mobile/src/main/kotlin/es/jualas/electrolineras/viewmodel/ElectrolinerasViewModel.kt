@@ -32,7 +32,7 @@ data class ElectrolinerasUiState(
     val hasLocationPermission: Boolean = false,
     val location: DeviceCoords? = null,
     val locating: Boolean = false,
-    val powerPreset: PowerPreset = PowerPreset.TRIP_100,
+    val powerPreset: PowerPreset = PowerPreset.TRIP_150,
     val excludeCommercialHours: Boolean = false,
     val nearbyStations: List<Station> = emptyList(),
     val nearbyLoading: Boolean = false,
@@ -396,7 +396,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                     waypoints = effectiveWaypoints.map { RoutePoint(it.lat, it.lon) },
                     preference = state.routePreference,
                     terrainFactor = state.tripCondition.factor,
-                    minKw = state.powerPreset.minKw ?: 100.0,
+                    minKw = state.powerPreset.minKw ?: 150.0,
                     excludeCommercialHours = state.excludeCommercialHours,
                 )
                 val plan = rawPlan.copy(

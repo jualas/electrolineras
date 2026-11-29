@@ -186,12 +186,12 @@ fun PlanScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = "Solo acceso 24/7 (sin supermercados)",
+                                text = "Evitar horario comercial",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "Evita supermercados y horarios comerciales (domingos, festivos o noche)",
+                                text = "Oculta supermercados (Consum, Lidl, Mercadona…) y comercios que cierran domingos, festivos o de noche. Mantiene áreas de servicio, autovía y calle.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

@@ -94,7 +94,7 @@ fun NearbyScreen(
                 FilterChip(
                     selected = state.excludeCommercialHours,
                     onClick = { onToggleExcludeCommercialHours(!state.excludeCommercialHours) },
-                    label = { Text("Solo 24/7 (sin supermercados)") },
+                    label = { Text("Evitar horario comercial (supermercados)") },
                 )
 
                 if (state.location != null) {

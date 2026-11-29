@@ -30,7 +30,7 @@ interface ElectrolinerasRepository {
         lat: Double,
         lon: Double,
         radiusMeters: Int = 50_000,
-        minKw: Double? = 100.0,
+        minKw: Double? = 150.0,
         maxKw: Double? = null,
         excludeInactive: Boolean = true,
         excludeParking: Boolean = false,
@@ -71,7 +71,7 @@ interface ElectrolinerasRepository {
         waypoints: List<RoutePoint> = emptyList(),
         preference: RoutePreference = RoutePreference.FASTEST,
         terrainFactor: Double = 1.0,
-        minKw: Double? = 100.0,
+        minKw: Double? = 150.0,
         excludeCommercialHours: Boolean = false,
     ): ChargingPlan
 

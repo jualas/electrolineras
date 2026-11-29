@@ -165,10 +165,12 @@ def vehicle_profile_from_inputs(
     )
 
 
-TRIP_PREFERRED_MIN_KW = 100.0
-"""Suelo de viaje (Model 3 / DC rápido): tiempos de carga razonables."""
+TRIP_PREFERRED_MIN_KW = 150.0
+"""Suelo de viaje en carretera (ultrarrápido HPC ≥150 kW)."""
+TRIP_BACKUP_MIN_KW = 100.0
+"""Plan alternativo / emergencia en carretera si no hay suficientes ≥150 kW."""
 TRIP_FALLBACK_MIN_KW = 50.0
-"""Alternativa si con ≥100 kW el corredor no cierra el plan."""
+"""Último respaldo si el corredor tampoco cierra con ≥100 kW."""
 
 
 def resolve_planning_min_kw(
@@ -176,11 +178,28 @@ def resolve_planning_min_kw(
     *,
     exclude_slow_chargers: bool,
 ) -> float | None:
-    """REVE/viaje: excluir AC y DC &lt;100 kW del corredor de planificación."""
+    """REVE/viaje: excluir AC y DC <150 kW del corredor principal cuando se solicita."""
     slow_floor = TRIP_PREFERRED_MIN_KW if exclude_slow_chargers else 0.0
     if min_kw is None:
         return slow_floor if exclude_slow_chargers else None
     return max(min_kw, slow_floor)
+
+
+def resolve_fallback_planning_steps(
+    min_kw: float | None,
+    *,
+    preferred_min_kw: float | None,
+) -> tuple[float, ...]:
+    """Escalones de respaldo: ≥150 -> ≥100 (alternativo) -> ≥50 (emergencia)."""
+    if preferred_min_kw is None:
+        return ()
+    if min_kw is not None and min_kw > TRIP_PREFERRED_MIN_KW + 1e-6:
+        return ()
+    if preferred_min_kw >= TRIP_PREFERRED_MIN_KW - 1e-6:
+        return (TRIP_BACKUP_MIN_KW, TRIP_FALLBACK_MIN_KW)
+    if preferred_min_kw >= TRIP_BACKUP_MIN_KW - 1e-6:
+        return (TRIP_FALLBACK_MIN_KW,)
+    return ()
 
 
 def resolve_fallback_planning_min_kw(
@@ -188,16 +207,9 @@ def resolve_fallback_planning_min_kw(
     *,
     preferred_min_kw: float | None,
 ) -> float | None:
-    """Si el plan ≥100 queda incompleto, permitir DC ≥50 (salvo min_kw explícito >100)."""
-    if preferred_min_kw is None:
-        return None
-    if preferred_min_kw + 1e-6 < TRIP_PREFERRED_MIN_KW:
-        return None
-    if preferred_min_kw <= TRIP_FALLBACK_MIN_KW + 1e-6:
-        return None
-    if min_kw is not None and min_kw > TRIP_PREFERRED_MIN_KW + 1e-6:
-        return None
-    return TRIP_FALLBACK_MIN_KW
+    """Primer escalón de respaldo disponible si el umbral preferido no cierra el viaje."""
+    steps = resolve_fallback_planning_steps(min_kw, preferred_min_kw=preferred_min_kw)
+    return steps[0] if steps else None
 
 
 def route_plan_needs_power_fallback(computation: object, vehicle: VehicleEnergyProfile) -> bool:
@@ -400,7 +412,7 @@ def build_charging_plan(
     dest_lat: float | None = None,
     dest_lon: float | None = None,
     waypoints: list[tuple[float, float]] | None = None,
-    min_kw: float | None = 100.0,
+    min_kw: float | None = 150.0,
     max_kw: float | None = None,
     country: str | None = None,
     corridor_km: float = settings.route_corridor_km_default,
@@ -585,56 +597,63 @@ def build_charging_plan(
     )
 
     power_fallback_warnings: list[str] = []
-    fallback_min_kw = resolve_fallback_planning_min_kw(
+    fallback_steps = resolve_fallback_planning_steps(
         min_kw,
         preferred_min_kw=planning_min_kw,
     )
-    if fallback_min_kw is not None and route_plan_needs_power_fallback(computation, vehicle):
-        fallback_computation, fallback_candidates = _build_corridor_route_computation(
-            repo,
-            polyline=polyline,
-            osrm_route=osrm_route,
-            origin_lat=origin_lat,
-            origin_lon=origin_lon,
-            vehicle=vehicle,
-            planning_min_kw=fallback_min_kw,
-            max_kw=max_kw,
-            countries=countries,
-            corridor_km=corridor_km,
-            behind_margin_km=behind_margin_km,
-            limit=limit,
-            emergency_radius_km=emergency_radius_km,
-            range_km=range_km,
-            charging_reach_km=charging_reach_km,
-            safe_margin_pct=safe_margin_pct,
-            adjusted_min_pct=adjusted_min_pct,
-            charging_preferences=charging_preferences,
-            route_preference=route_preference,
-            exclude_commercial_hours=exclude_commercial_hours,
-            exclude_parking=exclude_parking,
-        )
-        preferred_score = _route_plan_viability_score(computation, vehicle)
-        fallback_score = _route_plan_viability_score(fallback_computation, vehicle)
+    if fallback_steps and route_plan_needs_power_fallback(computation, vehicle):
+        initial_kw = int(round(planning_min_kw or TRIP_PREFERRED_MIN_KW))
         power_fallback_warnings.append(
-            "No hay suficientes cargadores ≥100 kW en el corredor para cerrar el viaje "
-            "con tiempos de carga cortos (Model 3 / DC rápido)."
+            f"No hay suficientes cargadores ≥{initial_kw} kW en el corredor para cerrar el viaje."
         )
-        if fallback_score > preferred_score:
-            computation = fallback_computation
-            candidates_count = fallback_candidates
+        improved_kw: float | None = None
+        for step_kw in fallback_steps:
+            fallback_computation, fallback_candidates = _build_corridor_route_computation(
+                repo,
+                polyline=polyline,
+                osrm_route=osrm_route,
+                origin_lat=origin_lat,
+                origin_lon=origin_lon,
+                vehicle=vehicle,
+                planning_min_kw=step_kw,
+                max_kw=max_kw,
+                countries=countries,
+                corridor_km=corridor_km,
+                behind_margin_km=behind_margin_km,
+                limit=limit,
+                emergency_radius_km=emergency_radius_km,
+                range_km=range_km,
+                charging_reach_km=charging_reach_km,
+                safe_margin_pct=safe_margin_pct,
+                adjusted_min_pct=adjusted_min_pct,
+                charging_preferences=charging_preferences,
+                route_preference=route_preference,
+                exclude_commercial_hours=exclude_commercial_hours,
+                exclude_parking=exclude_parking,
+            )
+            if _route_plan_viability_score(fallback_computation, vehicle) > _route_plan_viability_score(
+                computation,
+                vehicle,
+            ):
+                computation = fallback_computation
+                candidates_count = fallback_candidates
+                improved_kw = step_kw
+                if not route_plan_needs_power_fallback(computation, vehicle):
+                    break
+
+        if improved_kw is not None:
             if route_plan_needs_power_fallback(computation, vehicle):
                 power_fallback_warnings.append(
-                    "Alternativa con DC ≥50 kW tampoco completa el destino; "
+                    f"Alternativa de emergencia con DC ≥{int(improved_kw)} kW tampoco completa el destino; "
                     "valora parar antes, subir SOC de salida o ampliar el corredor."
                 )
             else:
                 power_fallback_warnings.append(
-                    "Plan alternativo con DC ≥50 kW: puede implicar parar antes de tiempo "
-                    "o tramos de conducción más largos si el vehículo lo permite."
+                    f"Se usa plan alternativo con cargadores ≥{int(improved_kw)} kW para completar la ruta."
                 )
         else:
             power_fallback_warnings.append(
-                "Se mantiene el filtro ≥100 kW; la alternativa ≥50 kW no mejora el plan."
+                f"Se mantiene el filtro ≥{initial_kw} kW; bajar potencia no mejora el plan."
             )
 
     computation, destination_stay = _enrich_with_destination_stay(

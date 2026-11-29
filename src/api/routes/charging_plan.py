@@ -275,8 +275,8 @@ def stations_charging_plan(
     ] = None,
     min_kw: Annotated[
         float,
-        Query(ge=0, description="Potencia mínima (kW); default viaje ≥100"),
-    ] = 100.0,
+        Query(ge=0, description="Potencia mínima (kW); default viaje en carretera ≥150"),
+    ] = 150.0,
     max_kw: Annotated[float | None, Query(ge=0, description="Potencia máxima (kW)")] = None,
     country: Annotated[str | None, Query(description="Países ISO (ES,PT)")] = None,
     corridor_km: Annotated[

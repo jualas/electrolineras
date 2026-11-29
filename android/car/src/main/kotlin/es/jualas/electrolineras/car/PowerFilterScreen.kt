@@ -10,7 +10,7 @@ import androidx.car.app.model.Template
 import es.jualas.electrolineras.core.domain.model.PowerPreset
 
 /**
- * Selector de tipo de cargador por potencia, superficie y horario 24/7
+ * Selector de tipo de cargador por potencia, superficie y exclusión de horario comercial
  * para Android Auto y Android Automotive OS.
  */
 class PowerFilterScreen(
@@ -37,14 +37,14 @@ class PowerFilterScreen(
             )
         }
         val toggleLabel = if (excludeCommercialHours) {
-            "Solo 24/7 (sin supermercados) · Activado"
+            "Evitar horario comercial · Activado"
         } else {
-            "Solo 24/7 (sin supermercados) · Desactivado"
+            "Evitar horario comercial · Desactivado"
         }
         listBuilder.addItem(
             Row.Builder()
                 .setTitle(toggleLabel)
-                .addText("Útil en domingos, festivos o de noche (evita Consum, Lidl, Mercadona…)")
+                .addText("Oculta supermercados y comercios (deja autovía, gasolineras y calle)")
                 .setOnClickListener {
                     onToggleCommercialHours(!excludeCommercialHours)
                     screenManager.pop()
@@ -60,17 +60,17 @@ class PowerFilterScreen(
 }
 
 private fun PowerPreset.carTitle(): String = when (this) {
-    PowerPreset.TRIP_100 -> "Ultrarrápidos (≥100 kW)"
+    PowerPreset.TRIP_150 -> "Viaje carretera (≥150 kW)"
+    PowerPreset.BACKUP_100 -> "Alternativos / emergencia (≥100 kW)"
     PowerPreset.FAST_50 -> "Rápidos DC (≥50 kW)"
-    PowerPreset.ALL -> "Todos los cargadores"
     PowerPreset.SLOW_SURFACE -> "Lentos superficie (≤22 kW)"
     PowerPreset.SLOW_AC -> "Lentos con parking (≤22 kW)"
 }
 
 private fun PowerPreset.carSubtitle(): String = when (this) {
-    PowerPreset.TRIP_100 -> "Recomendado para viaje y autovía"
-    PowerPreset.FAST_50 -> "Carga rápida en ruta o ciudad"
-    PowerPreset.ALL -> "Muestra carga rápida DC y lenta AC"
+    PowerPreset.TRIP_150 -> "Carga ultrarrápida recomendada para viajes largos"
+    PowerPreset.BACKUP_100 -> "Plan alternativo o emergencia en carretera"
+    PowerPreset.FAST_50 -> "Carga media DC en ciudad o zonas sin ultrarrápidos"
     PowerPreset.SLOW_SURFACE -> "Solo calle/exterior · sin parking cerrado ni hotel"
     PowerPreset.SLOW_AC -> "Incluye parkings subterráneos y hoteles"
 }

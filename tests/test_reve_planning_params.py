@@ -22,17 +22,19 @@ def test_resolve_consumption_kwh_per_100km_alias() -> None:
 
 
 def test_resolve_planning_min_kw_exclude_slow() -> None:
-    assert resolve_planning_min_kw(100.0, exclude_slow_chargers=True) == 100.0
-    assert resolve_planning_min_kw(22.0, exclude_slow_chargers=True) == 100.0
-    assert resolve_planning_min_kw(None, exclude_slow_chargers=True) == 100.0
+    assert resolve_planning_min_kw(100.0, exclude_slow_chargers=True) == 150.0
+    assert resolve_planning_min_kw(22.0, exclude_slow_chargers=True) == 150.0
+    assert resolve_planning_min_kw(None, exclude_slow_chargers=True) == 150.0
     assert resolve_planning_min_kw(150.0, exclude_slow_chargers=True) == 150.0
+    assert resolve_planning_min_kw(200.0, exclude_slow_chargers=True) == 200.0
     assert resolve_planning_min_kw(22.0, exclude_slow_chargers=False) == 22.0
 
 
 def test_resolve_fallback_planning_min_kw() -> None:
-    assert resolve_fallback_planning_min_kw(None, preferred_min_kw=100.0) == 50.0
+    assert resolve_fallback_planning_min_kw(None, preferred_min_kw=150.0) == 100.0
+    assert resolve_fallback_planning_min_kw(150.0, preferred_min_kw=150.0) == 100.0
     assert resolve_fallback_planning_min_kw(100.0, preferred_min_kw=100.0) == 50.0
-    assert resolve_fallback_planning_min_kw(150.0, preferred_min_kw=150.0) is None
+    assert resolve_fallback_planning_min_kw(200.0, preferred_min_kw=200.0) is None
     assert resolve_fallback_planning_min_kw(22.0, preferred_min_kw=22.0) is None
     assert resolve_fallback_planning_min_kw(50.0, preferred_min_kw=50.0) is None
 
