@@ -4,6 +4,7 @@ import es.jualas.electrolineras.core.domain.model.CarTelemetrySnapshot
 import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
+import es.jualas.electrolineras.core.domain.model.LiveVehicleState
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
@@ -63,8 +64,11 @@ interface ElectrolinerasRepository {
         destinationLon: Double,
         vehicle: VehicleProfile,
         preference: RoutePreference = RoutePreference.FASTEST,
+        terrainFactor: Double = 1.0,
         minKw: Double? = 100.0,
     ): ChargingPlan
+
+    suspend fun fetchLiveVehicleState(): LiveVehicleState
 
     suspend fun pushVehicleTelemetry(
         lat: Double,

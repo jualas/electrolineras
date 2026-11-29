@@ -36,6 +36,14 @@ def _profiles_by_id() -> dict[str, DcChargeProfile]:
             taper_mid_soc=78.0,
             ramp_end_soc=22.0,
         ),
+        "kia-pv5-71": DcChargeProfile(
+            id="kia-pv5-71",
+            peak_dc_kw=150.0,
+            usable_capacity_kwh=71.2,
+            taper_start_soc=52.0,
+            taper_mid_soc=78.0,
+            ramp_end_soc=15.0,
+        ),
         "tesla-model-y-lr": DcChargeProfile(
             id="tesla-model-y-lr",
             peak_dc_kw=250.0,

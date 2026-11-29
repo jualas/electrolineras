@@ -42,9 +42,36 @@ class CarSettingsStore(context: Context) {
             prefs.edit().putInt(KEY_VEHICLE_SOC, value.coerceIn(5, 100)).apply()
         }
 
+    fun saveVehicleProfile(profile: VehicleProfile) {
+        prefs.edit()
+            .putString(KEY_VEHICLE_NAME, profile.name.trim().ifEmpty { "Mi coche" })
+            .putString(KEY_VEHICLE_PRESET_ID, profile.presetId)
+            .putFloat(KEY_VEHICLE_CAPACITY_KWH, profile.usableCapacityKwh.toFloat())
+            .putFloat(KEY_VEHICLE_CONSUMPTION_WH, profile.consumptionWhPerKm.toFloat())
+            .putFloat(KEY_VEHICLE_MAX_CHARGE_KW, profile.maxChargePowerKw.toFloat())
+            .putInt(KEY_VEHICLE_SOC, profile.socPercent.coerceIn(5, 100))
+            .apply()
+    }
+
     fun currentVehicleProfile(): VehicleProfile {
-        val base = VehicleProfile.PRESETS[vehiclePresetIndex]
-        return base.copy(socPercent = vehicleSocPercent)
+        val defaultProfile = VehicleProfile.TESLA_MODEL_3_RWD
+        val capacity = prefs.getFloat(KEY_VEHICLE_CAPACITY_KWH, defaultProfile.usableCapacityKwh.toFloat()).toDouble()
+        val consumption = prefs.getFloat(KEY_VEHICLE_CONSUMPTION_WH, defaultProfile.consumptionWhPerKm.toFloat()).toDouble()
+        val maxCharge = prefs.getFloat(KEY_VEHICLE_MAX_CHARGE_KW, defaultProfile.maxChargePowerKw.toFloat()).toDouble()
+        val name = prefs.getString(KEY_VEHICLE_NAME, defaultProfile.name)?.trim().orEmpty().ifEmpty { "Mi coche" }
+        val presetId = if (prefs.contains(KEY_VEHICLE_CAPACITY_KWH)) {
+            prefs.getString(KEY_VEHICLE_PRESET_ID, null)?.trim()?.ifEmpty { null }
+        } else {
+            defaultProfile.presetId
+        }
+        return VehicleProfile(
+            name = name,
+            presetId = presetId,
+            socPercent = vehicleSocPercent,
+            usableCapacityKwh = capacity.coerceIn(15.0, 150.0),
+            consumptionWhPerKm = consumption.coerceIn(90.0, 400.0),
+            maxChargePowerKw = maxCharge.coerceIn(22.0, 350.0),
+        )
     }
 
     companion object {
@@ -56,5 +83,10 @@ class CarSettingsStore(context: Context) {
         private const val KEY_POWER_PRESET = "power_preset"
         private const val KEY_VEHICLE_INDEX = "vehicle_preset_index"
         private const val KEY_VEHICLE_SOC = "vehicle_soc_pct"
+        private const val KEY_VEHICLE_NAME = "vehicle_name"
+        private const val KEY_VEHICLE_PRESET_ID = "vehicle_preset_id"
+        private const val KEY_VEHICLE_CAPACITY_KWH = "vehicle_capacity_kwh"
+        private const val KEY_VEHICLE_CONSUMPTION_WH = "vehicle_consumption_wh_km"
+        private const val KEY_VEHICLE_MAX_CHARGE_KW = "vehicle_max_charge_kw"
     }
 }

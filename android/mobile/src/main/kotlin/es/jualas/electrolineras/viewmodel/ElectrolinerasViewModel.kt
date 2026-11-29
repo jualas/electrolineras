@@ -9,10 +9,12 @@ import es.jualas.electrolineras.core.data.remote.ElectrolinerasApiClient
 import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
+import es.jualas.electrolineras.core.domain.model.LiveVehicleState
 import es.jualas.electrolineras.core.domain.model.PowerPreset
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.TripCondition
 import es.jualas.electrolineras.core.domain.model.VehicleProfile
 import es.jualas.electrolineras.core.domain.port.BoundingBox
 import es.jualas.electrolineras.core.domain.port.ElectrolinerasRepository
@@ -44,18 +46,23 @@ data class ElectrolinerasUiState(
     val geocodeSuggestions: List<GeocodePlace> = emptyList(),
     val selectedDestination: GeocodePlace? = null,
     val routePreference: RoutePreference = RoutePreference.ECO,
+    val tripCondition: TripCondition = TripCondition.NORMAL,
     val chargingPlan: ChargingPlan? = null,
     val planFocusNonce: Int = 0,
     val planLoading: Boolean = false,
     val planError: String? = null,
-    val vehiclePresetIndex: Int = 0,
-    val vehicleSocPercent: Int = 75,
+    val vehicleProfile: VehicleProfile = VehicleProfile.TESLA_MODEL_3_RWD,
+    val liveVehicleState: LiveVehicleState? = null,
+    val liveTelemetryLoading: Boolean = false,
+    val liveTelemetryError: String? = null,
     val apiBaseUrl: String = BuildConfig.DEFAULT_API_BASE_URL,
     val hasPrivateToken: Boolean = false,
 ) {
     val currentVehicle: VehicleProfile
-        get() = VehicleProfile.PRESETS[vehiclePresetIndex.coerceIn(0, VehicleProfile.PRESETS.lastIndex)]
-            .copy(socPercent = vehicleSocPercent)
+        get() = vehicleProfile
+
+    val vehicleSocPercent: Int
+        get() = vehicleProfile.socPercent
 }
 
 class ElectrolinerasViewModel(application: Application) : AndroidViewModel(application) {
@@ -71,8 +78,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         ElectrolinerasUiState(
             hasLocationPermission = locationProvider.hasLocationPermission(),
             powerPreset = settings.powerPreset,
-            vehiclePresetIndex = settings.vehiclePresetIndex,
-            vehicleSocPercent = settings.vehicleSocPercent,
+            vehicleProfile = settings.currentVehicleProfile(),
             apiBaseUrl = settings.apiBaseUrl,
             hasPrivateToken = !settings.privateToken.isNullOrBlank(),
         ),
@@ -260,6 +266,13 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun selectTripCondition(condition: TripCondition, recomputeIfReady: Boolean = false) {
+        _uiState.update { it.copy(tripCondition = condition) }
+        if (recomputeIfReady && _uiState.value.selectedDestination != null && _uiState.value.location != null) {
+            computeChargingPlan()
+        }
+    }
+
     fun clearChargingPlan() {
         _uiState.update { it.copy(chargingPlan = null, planError = null) }
     }
@@ -290,6 +303,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                     destinationLon = dest.lon,
                     vehicle = state.currentVehicle,
                     preference = state.routePreference,
+                    terrainFactor = state.tripCondition.factor,
                     minKw = state.powerPreset.minKw ?: 100.0,
                 )
                 val relMap = plan.plannedStops
@@ -315,15 +329,72 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun selectVehiclePreset(index: Int) {
-        settings.vehiclePresetIndex = index
-        _uiState.update { it.copy(vehiclePresetIndex = index) }
+    fun applyVehiclePreset(preset: VehicleProfile) {
+        val next = preset.copy(socPercent = _uiState.value.vehicleSocPercent)
+        settings.saveVehicleProfile(next)
+        _uiState.update { it.copy(vehicleProfile = next) }
+    }
+
+    fun saveManualVehicleParams(
+        name: String,
+        capacityKwh: Double,
+        consumptionKwhPer100Km: Double,
+        maxChargeKw: Double,
+    ) {
+        val next = _uiState.value.vehicleProfile.copy(
+            name = name.trim().ifEmpty { "Mi coche" },
+            presetId = null,
+            usableCapacityKwh = capacityKwh.coerceIn(15.0, 150.0),
+            consumptionWhPerKm = (consumptionKwhPer100Km * 10.0).coerceIn(90.0, 400.0),
+            maxChargePowerKw = maxChargeKw.coerceIn(22.0, 350.0),
+        )
+        settings.saveVehicleProfile(next)
+        _uiState.update { it.copy(vehicleProfile = next) }
     }
 
     fun updateVehicleSoc(soc: Int) {
         val clamped = soc.coerceIn(5, 100)
         settings.vehicleSocPercent = clamped
-        _uiState.update { it.copy(vehicleSocPercent = clamped) }
+        _uiState.update { it.copy(vehicleProfile = it.vehicleProfile.copy(socPercent = clamped)) }
+    }
+
+    fun syncLiveVehicleTelemetry() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(liveTelemetryLoading = true, liveTelemetryError = null) }
+            try {
+                val live = repository.fetchLiveVehicleState()
+                val liveSoc = live.batteryLevelPct.toInt().coerceIn(5, 100)
+                val updatedProfile = _uiState.value.vehicleProfile.let { cur ->
+                    val withSoc = cur.copy(socPercent = liveSoc)
+                    val eff = live.efficiencyKwhPer100Km
+                    if (eff != null && eff in 9.0..40.0) {
+                        withSoc.copy(consumptionWhPerKm = eff * 10.0)
+                    } else {
+                        withSoc
+                    }
+                }
+                settings.saveVehicleProfile(updatedProfile)
+                _uiState.update {
+                    it.copy(
+                        liveVehicleState = live,
+                        vehicleProfile = updatedProfile,
+                        liveTelemetryLoading = false,
+                        liveTelemetryError = null,
+                    )
+                }
+            } catch (err: Exception) {
+                _uiState.update {
+                    it.copy(
+                        liveTelemetryLoading = false,
+                        liveTelemetryError = if (!it.hasPrivateToken) {
+                            "Añade tu token privado abajo para leer la telemetría en vivo del servidor."
+                        } else {
+                            err.message ?: "No se pudo leer la telemetría en vivo del vehículo."
+                        },
+                    )
+                }
+            }
+        }
     }
 
     fun saveConnectionSettings(baseUrl: String, privateToken: String?) {

@@ -5,6 +5,7 @@ import es.jualas.electrolineras.core.domain.model.Connector
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
+import es.jualas.electrolineras.core.domain.model.LiveVehicleState
 import es.jualas.electrolineras.core.domain.model.PlannedStop
 import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
 import es.jualas.electrolineras.core.domain.model.RoutePoint
@@ -96,6 +97,25 @@ object JsonParsers {
         )
     } catch (exc: Exception) {
         throw DomainError.Parse("Error interpretando cargadores extra de Google Maps", exc)
+    }
+
+    fun parseLiveVehicleState(rawJson: String): LiveVehicleState = try {
+        val obj = JSONObject(rawJson)
+        val effKwhPerKm = obj.optNullableDouble("efficiency_kwh_per_km")
+        LiveVehicleState(
+            displayName = obj.optNullableString("display_name"),
+            modelLabel = obj.optNullableString("car_model_label") ?: obj.optNullableString("model"),
+            batteryLevelPct = obj.optDouble("battery_level_pct", 0.0),
+            estRangeKm = obj.optNullableDouble("est_battery_range_km")
+                ?: obj.optNullableDouble("rated_battery_range_km"),
+            efficiencyKwhPer100Km = effKwhPerKm?.let { it * 100.0 },
+            chargingState = obj.optNullableString("charging_state") ?: obj.optNullableString("state"),
+            source = obj.optNullableString("source"),
+            lat = obj.optNullableDouble("lat"),
+            lon = obj.optNullableDouble("lon"),
+        )
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando telemetría en vivo del vehículo", exc)
     }
 
     fun parseGeocodePlaces(rawJson: String): List<GeocodePlace> = try {

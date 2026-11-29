@@ -4,6 +4,7 @@ import es.jualas.electrolineras.core.domain.model.CarTelemetrySnapshot
 import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
+import es.jualas.electrolineras.core.domain.model.LiveVehicleState
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
@@ -164,6 +165,7 @@ class ElectrolinerasApiClient(
         destinationLon: Double,
         vehicle: VehicleProfile,
         preference: RoutePreference,
+        terrainFactor: Double,
         minKw: Double?,
     ): ChargingPlan {
         val url = baseUrl("/api/v1/stations/charging-plan").newBuilder()
@@ -174,15 +176,24 @@ class ElectrolinerasApiClient(
             .addQueryParameter("soc_percent", vehicle.socPercent.toString())
             .addQueryParameter("usable_capacity_kwh", vehicle.usableCapacityKwh.format1())
             .addQueryParameter("consumption_wh_per_km", vehicle.consumptionWhPerKm.format1())
+            .addQueryParameter("terrain_factor", terrainFactor.coerceIn(0.8, 1.8).format2())
             .addQueryParameter("max_charge_power_kw", vehicle.maxChargePowerKw.format1())
             .addQueryParameter("reserve_soc_percent", vehicle.reserveSocPercent.toString())
             .addQueryParameter("route_preference", preference.apiValue)
             .addQueryParameter("include_route", "true")
             .apply {
+                vehicle.presetId?.takeIf { it.isNotBlank() }?.let {
+                    addQueryParameter("vehicle_preset_id", it)
+                }
                 if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
             }
             .build()
         return JsonParsers.parseChargingPlan(executeGet(url.toString()))
+    }
+
+    override suspend fun fetchLiveVehicleState(): LiveVehicleState {
+        val url = baseUrl("/api/v1/private/vehicle/state").toString()
+        return JsonParsers.parseLiveVehicleState(executeGet(url))
     }
 
     override suspend fun pushVehicleTelemetry(
@@ -255,6 +266,7 @@ class ElectrolinerasApiClient(
         (baseUrlProvider().trimEnd('/') + path).toHttpUrl()
 
     private fun Double.format6(): String = String.format(Locale.US, "%.6f", this)
+    private fun Double.format2(): String = String.format(Locale.US, "%.2f", this)
     private fun Double.format1(): String = String.format(Locale.US, "%.1f", this)
 
     companion object {

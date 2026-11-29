@@ -35,17 +35,39 @@ enum class RoutePreference(
     CONVENTIONAL("conventional", "Sin autovía"),
 }
 
+enum class TripCondition(
+    val factor: Double,
+    val label: String,
+    val hint: String,
+) {
+    NORMAL(1.0, "Normal", "Consumo base"),
+    FAST_OR_COLD(1.15, "Invierno / 120", "+15 % consumo"),
+    MOUNTAIN_OR_LOADED(1.25, "Sierra / Cargado", "+25 % consumo"),
+}
+
 data class VehicleProfile(
-    val name: String = "Tesla Model 3 RWD",
+    val name: String = "Personalizado",
+    val presetId: String? = null,
     val socPercent: Int = 75,
     val usableCapacityKwh: Double = 57.5,
     val consumptionWhPerKm: Double = 155.0,
     val maxChargePowerKw: Double = 170.0,
     val reserveSocPercent: Int = 10,
 ) {
+    val consumptionKwhPer100Km: Double
+        get() = consumptionWhPerKm / 10.0
+
+    fun estimatedUsableRangeKm(terrainFactor: Double = 1.0): Int {
+        val usableKwh = usableCapacityKwh * ((socPercent - reserveSocPercent).coerceAtLeast(0) / 100.0)
+        val effKwhPerKm = (consumptionWhPerKm * terrainFactor.coerceAtLeast(0.5)) / 1000.0
+        if (effKwhPerKm <= 0.0) return 0
+        return (usableKwh / effKwhPerKm).toInt()
+    }
+
     companion object {
         val TESLA_MODEL_3_RWD = VehicleProfile(
             name = "Tesla Model 3 RWD",
+            presetId = "tesla-model3-sr-2023",
             socPercent = 75,
             usableCapacityKwh = 57.5,
             consumptionWhPerKm = 155.0,
@@ -54,6 +76,7 @@ data class VehicleProfile(
 
         val KIA_PV5_LONG_RANGE = VehicleProfile(
             name = "Kia PV5 (71 kWh)",
+            presetId = "kia-pv5-71",
             socPercent = 80,
             usableCapacityKwh = 71.2,
             consumptionWhPerKm = 215.0,
@@ -63,6 +86,18 @@ data class VehicleProfile(
         val PRESETS = listOf(TESLA_MODEL_3_RWD, KIA_PV5_LONG_RANGE)
     }
 }
+
+data class LiveVehicleState(
+    val displayName: String?,
+    val modelLabel: String?,
+    val batteryLevelPct: Double,
+    val estRangeKm: Double?,
+    val efficiencyKwhPer100Km: Double?,
+    val chargingState: String?,
+    val source: String?,
+    val lat: Double?,
+    val lon: Double?,
+)
 
 data class GeocodePlace(
     val lat: Double,

@@ -129,6 +129,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                     onSearchDestination = vm::searchDestinationPlaces,
                     onSelectDestination = vm::selectDestination,
                     onSelectPreference = vm::selectRoutePreference,
+                    onSelectTripCondition = vm::selectTripCondition,
                     onSocChange = vm::updateVehicleSoc,
                     onComputePlan = vm::computeChargingPlan,
                     onViewRouteOnMap = {
@@ -141,8 +142,10 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
 
                 MobileTab.VEHICLE -> VehicleScreen(
                     state = state,
-                    onSelectVehiclePreset = vm::selectVehiclePreset,
+                    onApplyPreset = vm::applyVehiclePreset,
+                    onSaveManualParams = vm::saveManualVehicleParams,
                     onSocChange = vm::updateVehicleSoc,
+                    onSyncLiveTelemetry = vm::syncLiveVehicleTelemetry,
                     onSaveConnection = vm::saveConnectionSettings,
                 )
             }

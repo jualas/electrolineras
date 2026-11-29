@@ -41,6 +41,7 @@ import es.jualas.electrolineras.core.domain.model.PlannedStop
 import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.TripCondition
 import es.jualas.electrolineras.ui.components.OperationalStatusRow
 import es.jualas.electrolineras.ui.components.ReliabilityBox
 import es.jualas.electrolineras.ui.components.StationNavButtons
@@ -57,6 +58,7 @@ fun PlanScreen(
     onSearchDestination: () -> Unit,
     onSelectDestination: (GeocodePlace) -> Unit,
     onSelectPreference: (RoutePreference, Boolean) -> Unit,
+    onSelectTripCondition: (TripCondition, Boolean) -> Unit,
     onSocChange: (Int) -> Unit,
     onComputePlan: () -> Unit,
     onViewRouteOnMap: () -> Unit,
@@ -75,7 +77,14 @@ fun PlanScreen(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "Origen: tu posición GPS · ${state.currentVehicle.name}",
+                text = String.format(
+                    Locale.getDefault(),
+                    "%s · %.1f kWh · %.1f kWh/100 km · ~%d km útiles",
+                    state.currentVehicle.name,
+                    state.currentVehicle.usableCapacityKwh,
+                    state.currentVehicle.consumptionKwhPer100Km,
+                    state.currentVehicle.estimatedUsableRangeKm(state.tripCondition.factor),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -136,6 +145,21 @@ fun PlanScreen(
                             selected = pref == state.routePreference,
                             onClick = { onSelectPreference(pref, state.chargingPlan != null) },
                             label = { Text(pref.label) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Condiciones de consumo:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TripCondition.entries.forEach { cond ->
+                        FilterChip(
+                            selected = cond == state.tripCondition,
+                            onClick = { onSelectTripCondition(cond, state.chargingPlan != null) },
+                            label = { Text(cond.label) },
                         )
                     }
                 }

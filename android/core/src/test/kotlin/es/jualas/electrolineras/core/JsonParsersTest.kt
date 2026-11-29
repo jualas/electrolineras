@@ -147,4 +147,26 @@ class JsonParsersTest {
         assertEquals(3, plan.variants.size)
         assertEquals(418.5, plan.routeDistanceKm ?: 0.0, 0.01)
     }
+
+    @Test
+    fun parsesLiveVehicleTelemetry() {
+        val json = """
+            {
+              "display_name": "Kia PV5",
+              "car_model_label": "Kia PV5 Long Range",
+              "battery_level_pct": 64.0,
+              "est_battery_range_km": 212.5,
+              "efficiency_kwh_per_km": 0.205,
+              "charging_state": "Disconnected",
+              "source": "android_car",
+              "lat": 37.18,
+              "lon": -3.60
+            }
+        """.trimIndent()
+        val live = JsonParsers.parseLiveVehicleState(json)
+        assertEquals("Kia PV5", live.displayName)
+        assertEquals(64.0, live.batteryLevelPct, 0.01)
+        assertEquals(20.5, live.efficiencyKwhPer100Km ?: 0.0, 0.01)
+        assertEquals("android_car", live.source)
+    }
 }
