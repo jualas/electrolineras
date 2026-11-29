@@ -40,11 +40,18 @@ class CarTelemetryManager(
         val rangeMeters = energyLevel.rangeRemainingMeters.takeIf { it.status == CarValue.STATUS_SUCCESS }?.value
         val rangeKm = rangeMeters?.let { it / 1000f }
         if (pct != null || rangeKm != null) {
-            snapshot = snapshot.copy(
-                batteryPercent = pct ?: snapshot.batteryPercent,
-                rangeRemainingKm = rangeKm ?: snapshot.rangeRemainingKm,
+            val prev = snapshot
+            val next = prev.copy(
+                batteryPercent = pct ?: prev.batteryPercent,
+                rangeRemainingKm = rangeKm ?: prev.rangeRemainingKm,
             )
-            listener?.invoke(snapshot)
+            snapshot = next
+            val visibleChanged =
+                prev.batteryPercent?.toInt() != next.batteryPercent?.toInt() ||
+                    prev.rangeRemainingKm?.toInt() != next.rangeRemainingKm?.toInt()
+            if (visibleChanged) {
+                listener?.invoke(next)
+            }
             maybePushTelemetry()
         }
     }

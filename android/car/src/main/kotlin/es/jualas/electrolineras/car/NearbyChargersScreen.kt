@@ -63,8 +63,12 @@ class NearbyChargersScreen(
 
     init {
         telemetryManager.setListener { snap ->
+            val prevPct = telemetry.batteryPercent?.toInt()
+            val nextPct = snap.batteryPercent?.toInt()
             telemetry = snap
-            invalidate()
+            if (prevPct != nextPct) {
+                invalidate()
+            }
         }
         lifecycle.addObserver(
             object : DefaultLifecycleObserver {
@@ -112,14 +116,13 @@ class NearbyChargersScreen(
     private fun buildTitle(): String {
         val pct = telemetry.batteryPercent
         return if (pct != null) {
-            String.format(Locale.getDefault(), "Electrolineras · %.0f%% · %s", pct, activePreset.label)
+            String.format(Locale.getDefault(), "%.0f%% · %s", pct, activePreset.label)
         } else {
             "Electrolineras · ${activePreset.label}"
         }
     }
 
     private fun buildActionStrip(): ActionStrip {
-        val nextPreset = activePreset.nextForCar()
         val hasTrip = settings.loadActiveTripStops().isNotEmpty()
         val builder = ActionStrip.Builder()
         if (hasTrip) {
@@ -133,23 +136,15 @@ class NearbyChargersScreen(
             )
             builder.addAction(
                 Action.Builder()
-                    .setTitle(nextPreset.label)
-                    .setOnClickListener {
-                        activePreset = nextPreset
-                        settings.powerPreset = nextPreset
-                        loadNearby()
-                    }
+                    .setTitle("Potencia")
+                    .setOnClickListener { openPowerFilter() }
                     .build(),
             )
         } else {
             builder.addAction(
                 Action.Builder()
-                    .setTitle(nextPreset.label)
-                    .setOnClickListener {
-                        activePreset = nextPreset
-                        settings.powerPreset = nextPreset
-                        loadNearby()
-                    }
+                    .setTitle("Potencia")
+                    .setOnClickListener { openPowerFilter() }
                     .build(),
             )
             builder.addAction(
@@ -160,6 +155,20 @@ class NearbyChargersScreen(
             )
         }
         return builder.build()
+    }
+
+    private fun openPowerFilter() {
+        screenManager.push(
+            PowerFilterScreen(
+                carContext = carContext,
+                currentPreset = activePreset,
+                onSelect = { chosen ->
+                    activePreset = chosen
+                    settings.powerPreset = chosen
+                    loadNearby()
+                },
+            ),
+        )
     }
 
     private fun buildStationRow(station: Station): Row {
