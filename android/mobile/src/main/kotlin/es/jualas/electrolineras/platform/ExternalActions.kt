@@ -55,6 +55,22 @@ object ExternalActions {
         context.startActivity(Intent.createChooser(baseIntent, "Enviar destino al coche"))
     }
 
+    fun openFullRouteInGoogleMaps(context: Context, directionsUrl: String?) {
+        val cleaned = directionsUrl?.trim().orEmpty()
+        if (!cleaned.startsWith("https://")) return
+        val uri = Uri.parse(cleaned)
+        val mapsIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.google.android.apps.maps")
+        }
+        try {
+            context.startActivity(mapsIntent)
+            return
+        } catch (_: Exception) {
+            // Fallback al navegador si Google Maps no está instalada
+        }
+        openHttpsUrl(context, cleaned)
+    }
+
     fun openHttpsUrl(context: Context, rawUrl: String?) {
         val cleaned = rawUrl?.trim().orEmpty()
         if (!cleaned.startsWith("https://")) return

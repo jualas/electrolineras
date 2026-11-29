@@ -116,8 +116,18 @@ class NearbyChargersScreen(
 
     private fun buildActionStrip(): ActionStrip {
         val nextPreset = activePreset.nextForCar()
-        return ActionStrip.Builder()
-            .addAction(
+        val hasTrip = settings.loadActiveTripStops().isNotEmpty()
+        val builder = ActionStrip.Builder()
+        if (hasTrip) {
+            builder.addAction(
+                Action.Builder()
+                    .setTitle("Mi viaje")
+                    .setOnClickListener {
+                        screenManager.push(TripStopsScreen(carContext, settings, repository))
+                    }
+                    .build(),
+            )
+            builder.addAction(
                 Action.Builder()
                     .setTitle(nextPreset.label)
                     .setOnClickListener {
@@ -127,13 +137,25 @@ class NearbyChargersScreen(
                     }
                     .build(),
             )
-            .addAction(
+        } else {
+            builder.addAction(
+                Action.Builder()
+                    .setTitle(nextPreset.label)
+                    .setOnClickListener {
+                        activePreset = nextPreset
+                        settings.powerPreset = nextPreset
+                        loadNearby()
+                    }
+                    .build(),
+            )
+            builder.addAction(
                 Action.Builder()
                     .setTitle("Actualizar")
                     .setOnClickListener { loadNearby() }
                     .build(),
             )
-            .build()
+        }
+        return builder.build()
     }
 
     private fun buildStationRow(station: Station): Row {

@@ -14,6 +14,8 @@ import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.RouteVariantSummary
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.TripLegStop
+import es.jualas.electrolineras.core.domain.model.TripStopKind
 import es.jualas.electrolineras.core.domain.port.DomainError
 import org.json.JSONArray
 import org.json.JSONObject
@@ -117,6 +119,53 @@ object JsonParsers {
         )
     } catch (exc: Exception) {
         throw DomainError.Parse("Error interpretando telemetría en vivo del vehículo", exc)
+    }
+
+    fun encodeTripStops(stops: List<TripLegStop>): String {
+        val arr = JSONArray()
+        stops.forEach { stop ->
+            arr.put(
+                JSONObject().apply {
+                    put("title", stop.title)
+                    if (stop.subtitle != null) put("subtitle", stop.subtitle)
+                    put("lat", stop.lat)
+                    put("lon", stop.lon)
+                    put("kind", stop.kind.name)
+                    if (stop.stationId != null) put("station_id", stop.stationId)
+                    if (stop.maxPowerKw != null) put("max_power_kw", stop.maxPowerKw)
+                },
+            )
+        }
+        return arr.toString()
+    }
+
+    fun parseTripStops(rawJson: String?): List<TripLegStop> {
+        if (rawJson.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(rawJson)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val title = obj.optNullableString("title") ?: continue
+                    val kindName = obj.optString("kind", TripStopKind.WAYPOINT.name)
+                    val kind = TripStopKind.entries.firstOrNull { it.name == kindName }
+                        ?: TripStopKind.WAYPOINT
+                    add(
+                        TripLegStop(
+                            title = title,
+                            subtitle = obj.optNullableString("subtitle"),
+                            lat = obj.optDouble("lat", 0.0),
+                            lon = obj.optDouble("lon", 0.0),
+                            kind = kind,
+                            stationId = obj.optNullableString("station_id"),
+                            maxPowerKw = obj.optNullableDouble("max_power_kw"),
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     fun parseGeocodePlaces(rawJson: String): List<GeocodePlace> = try {

@@ -1,7 +1,9 @@
 package es.jualas.electrolineras.car
 
 import android.content.Context
+import es.jualas.electrolineras.core.data.remote.JsonParsers
 import es.jualas.electrolineras.core.domain.model.PowerPreset
+import es.jualas.electrolineras.core.domain.model.TripLegStop
 import es.jualas.electrolineras.core.domain.model.VehicleProfile
 
 /**
@@ -74,6 +76,26 @@ class CarSettingsStore(context: Context) {
         )
     }
 
+    fun saveActiveTrip(title: String, stops: List<TripLegStop>) {
+        prefs.edit()
+            .putString(KEY_ACTIVE_TRIP_TITLE, title.trim().ifEmpty { "Mi viaje" })
+            .putString(KEY_ACTIVE_TRIP_STOPS, JsonParsers.encodeTripStops(stops))
+            .apply()
+    }
+
+    fun clearActiveTrip() {
+        prefs.edit()
+            .remove(KEY_ACTIVE_TRIP_TITLE)
+            .remove(KEY_ACTIVE_TRIP_STOPS)
+            .apply()
+    }
+
+    fun activeTripTitle(): String =
+        prefs.getString(KEY_ACTIVE_TRIP_TITLE, null)?.trim().orEmpty().ifEmpty { "Mi viaje" }
+
+    fun loadActiveTripStops(): List<TripLegStop> =
+        JsonParsers.parseTripStops(prefs.getString(KEY_ACTIVE_TRIP_STOPS, null))
+
     companion object {
         const val PREFS_NAME = "electrolineras_native_prefs"
         const val DEFAULT_API_URL = "https://electro.jualas.es"
@@ -88,5 +110,7 @@ class CarSettingsStore(context: Context) {
         private const val KEY_VEHICLE_CAPACITY_KWH = "vehicle_capacity_kwh"
         private const val KEY_VEHICLE_CONSUMPTION_WH = "vehicle_consumption_wh_km"
         private const val KEY_VEHICLE_MAX_CHARGE_KW = "vehicle_max_charge_kw"
+        private const val KEY_ACTIVE_TRIP_TITLE = "active_trip_title"
+        private const val KEY_ACTIVE_TRIP_STOPS = "active_trip_stops_json"
     }
 }

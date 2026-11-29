@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material.icons.filled.TravelExplore
@@ -60,6 +61,7 @@ import es.jualas.electrolineras.core.domain.model.PowerPreset
 import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
+import es.jualas.electrolineras.core.domain.model.TripExport
 import es.jualas.electrolineras.core.domain.port.BoundingBox
 import es.jualas.electrolineras.platform.ExternalActions
 import es.jualas.electrolineras.ui.components.OperationalStatusRow
@@ -428,17 +430,34 @@ fun MapScreen(
                                 Icon(Icons.Default.Close, contentDescription = "Ocultar ruta")
                             }
                         }
-                        if (alternativeStops.isNotEmpty()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                        val mapContext = LocalContext.current
+                        val fullMapsUrl = remember(plan, state.selectedDestination) {
+                            TripExport.buildGoogleMapsDirectionsUrl(plan, state.selectedDestination?.label)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (fullMapsUrl != null) {
+                                TextButton(
+                                    onClick = { ExternalActions.openFullRouteInGoogleMaps(mapContext, fullMapsUrl) },
+                                ) {
+                                    Icon(
+                                        Icons.Default.Directions,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.size(4.dp))
+                                    Text("Abrir en Google Maps", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (alternativeStops.isNotEmpty()) {
                                 TextButton(onClick = { showAlternativeStops = !showAlternativeStops }) {
                                     Text(
                                         text = if (showAlternativeStops) {
-                                            "Mostrando ${alternativeStops.size} alternativos (ocultar)"
+                                            "Ocultar ${alternativeStops.size} alt."
                                         } else {
-                                            "Solo paradas previstas (ver ${alternativeStops.size} alternativos)"
+                                            "Ver ${alternativeStops.size} alt."
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                     )

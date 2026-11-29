@@ -16,6 +16,7 @@ import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
 import es.jualas.electrolineras.core.domain.model.TripCondition
+import es.jualas.electrolineras.core.domain.model.TripExport
 import es.jualas.electrolineras.core.domain.model.VehicleProfile
 import es.jualas.electrolineras.core.domain.port.BoundingBox
 import es.jualas.electrolineras.core.domain.port.ElectrolinerasRepository
@@ -338,6 +339,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun clearChargingPlan() {
+        settings.clearActiveTrip()
         _uiState.update { it.copy(chargingPlan = null, planError = null) }
     }
 
@@ -383,6 +385,9 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                     waypoints = effectiveWaypoints,
                     isRoundTrip = state.roundTrip,
                 )
+                val orderedTripStops = TripExport.buildOrderedTripStops(plan, dest.label)
+                val tripTitle = if (state.roundTrip) "Ida y vuelta · ${dest.label}" else "Viaje a ${dest.label}"
+                settings.saveActiveTrip(tripTitle, orderedTripStops)
                 val relMap = plan.plannedStops
                     .mapNotNull { stop -> stop.reliability?.let { stop.station.id to it } }
                     .toMap()

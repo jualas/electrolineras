@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SyncAlt
@@ -40,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
@@ -48,6 +50,8 @@ import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.StationReliability
 import es.jualas.electrolineras.core.domain.model.TripCondition
+import es.jualas.electrolineras.core.domain.model.TripExport
+import es.jualas.electrolineras.platform.ExternalActions
 import es.jualas.electrolineras.ui.components.OperationalStatusRow
 import es.jualas.electrolineras.ui.components.ReliabilityBox
 import es.jualas.electrolineras.ui.components.StationNavButtons
@@ -379,6 +383,11 @@ fun PlanScreen(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
+                        val context = LocalContext.current
+                        val fullMapsUrl = TripExport.buildGoogleMapsDirectionsUrl(
+                            plan,
+                            state.selectedDestination?.label,
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -389,11 +398,27 @@ fun PlanScreen(
                             ) {
                                 Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.size(6.dp))
-                                Text("Ver ruta en el mapa")
+                                Text("Ver en el mapa")
                             }
                             OutlinedButton(onClick = onClearPlan) {
                                 Text("Limpiar")
                             }
+                        }
+                        if (fullMapsUrl != null) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { ExternalActions.openFullRouteInGoogleMaps(context, fullMapsUrl) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Default.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text("Abrir ruta completa en Google Maps")
+                            }
+                            Text(
+                                text = "También sincronizada en «Mi viaje» dentro de Android Auto / Kia PV5.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         plan.warnings.forEach { w ->
                             Spacer(Modifier.height(4.dp))
