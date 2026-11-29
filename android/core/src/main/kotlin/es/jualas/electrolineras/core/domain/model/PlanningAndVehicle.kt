@@ -117,6 +117,14 @@ data class RouteVariantSummary(
     val points: List<RoutePoint>,
 )
 
+data class CorridorStop(
+    val station: Station,
+    val deviationKm: Double,
+    val routeDistanceKm: Double,
+    val socArrivalPct: Double,
+    val classification: String,
+)
+
 data class PlannedStop(
     val order: Int,
     val station: Station,
@@ -141,6 +149,7 @@ data class ChargingPlan(
     val routePoints: List<RoutePoint> = emptyList(),
     val variants: List<RouteVariantSummary> = emptyList(),
     val plannedStops: List<PlannedStop>,
+    val corridorStops: List<CorridorStop> = emptyList(),
     val warnings: List<String>,
 )
 

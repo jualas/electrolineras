@@ -135,6 +135,35 @@ class JsonParsersTest {
               },
               "route_shortest_distance_km": 409.2,
               "route_shortest_duration_minutes": 278.0,
+              "stops": [
+                {
+                  "station": {
+                    "id": "es-alt-1",
+                    "site_name": "Alternativo Bailén",
+                    "operator": "IONITY",
+                    "max_power_kw": 350.0,
+                    "dynamic_status": "AVAILABLE",
+                    "location": { "lat": 38.09, "lon": -3.77 }
+                  },
+                  "deviation_km": 0.4,
+                  "route_distance_km": 115.0,
+                  "soc_arrival_pct": 42.0,
+                  "classification": "safe"
+                },
+                {
+                  "station": {
+                    "id": "es-alt-broken",
+                    "site_name": "Roto",
+                    "max_power_kw": 150.0,
+                    "dynamic_status": "OUTOFORDER",
+                    "location": { "lat": 38.10, "lon": -3.76 }
+                  },
+                  "deviation_km": 0.2,
+                  "route_distance_km": 116.0,
+                  "soc_arrival_pct": 41.0,
+                  "classification": "safe"
+                }
+              ],
               "planned_stops": [],
               "warnings": []
             }
@@ -146,6 +175,8 @@ class JsonParsersTest {
         assertEquals(-3.60, plan.routePoints.first().lon, 0.001)
         assertEquals(3, plan.variants.size)
         assertEquals(418.5, plan.routeDistanceKm ?: 0.0, 0.01)
+        assertEquals(1, plan.corridorStops.size)
+        assertEquals("es-alt-1", plan.corridorStops.first().station.id)
     }
 
     @Test

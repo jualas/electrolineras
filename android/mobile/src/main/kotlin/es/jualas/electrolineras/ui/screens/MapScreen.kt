@@ -52,6 +52,7 @@ import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import es.jualas.electrolineras.BuildConfig
+import es.jualas.electrolineras.core.domain.model.CorridorStop
 import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
 import es.jualas.electrolineras.core.domain.model.OperationalStatus
 import es.jualas.electrolineras.core.domain.model.PlannedStop
@@ -122,11 +123,21 @@ fun MapScreen(
     }
 
     var mapLoaded by remember { mutableStateOf(false) }
+    var showAlternativeStops by remember { mutableStateOf(true) }
     var selectedStation by remember { mutableStateOf<Station?>(null) }
     var selectedPlannedStop by remember { mutableStateOf<PlannedStop?>(null) }
+    var selectedCorridorStop by remember { mutableStateOf<CorridorStop?>(null) }
     var selectedGoogleExtra by remember { mutableStateOf<GoogleExtraCharger?>(null) }
 
     val plan = state.chargingPlan
+    val alternativeStops = remember(plan) {
+        if (plan == null) {
+            emptyList()
+        } else {
+            val plannedIds = plan.plannedStops.map { it.station.id }.toSet()
+            plan.corridorStops.filter { it.station.id !in plannedIds }.take(12)
+        }
+    }
 
     LaunchedEffect(mapLoaded, plan, state.planFocusNonce) {
         if (!mapLoaded || plan == null) return@LaunchedEffect
@@ -157,7 +168,9 @@ fun MapScreen(
         }
     }
 
-    LaunchedEffect(mapLoaded, cameraPositionState.isMoving, state.powerPreset) {
+    // Solo cargar todos los cargadores del viewport cuando NO hay ruta planificada activa.
+    LaunchedEffect(mapLoaded, plan, cameraPositionState.isMoving, state.powerPreset) {
+        if (plan != null) return@LaunchedEffect
         if (mapLoaded && !cameraPositionState.isMoving) {
             val visible = cameraPositionState.projection?.visibleRegion?.latLngBounds
             if (visible != null) {
@@ -255,35 +268,68 @@ fun MapScreen(
                         zIndex = 10f,
                         onClick = {
                             selectedGoogleExtra = null
+                            selectedCorridorStop = null
                             selectedStation = stop.station
                             selectedPlannedStop = stop
                             true
                         },
                     )
                 }
-            }
 
-            val plannedIds = remember(plan) { plan?.plannedStops?.map { it.station.id }?.toSet().orEmpty() }
-            state.mapStations.forEach { station ->
-                if (station.id in plannedIds) return@forEach
-                val hue = when (station.operationalStatus) {
-                    OperationalStatus.AVAILABLE -> BitmapDescriptorFactory.HUE_GREEN
-                    OperationalStatus.BUSY -> BitmapDescriptorFactory.HUE_ORANGE
-                    OperationalStatus.INACTIVE -> BitmapDescriptorFactory.HUE_RED
-                    OperationalStatus.UNCONFIRMED -> BitmapDescriptorFactory.HUE_AZURE
+                // 4. Solo cargadores alternativos del corredor (opcionales y discretos)
+                if (showAlternativeStops) {
+                    alternativeStops.forEach { alt ->
+                        val altHue = when (alt.classification) {
+                            "safe" -> BitmapDescriptorFactory.HUE_AZURE
+                            "adjusted" -> BitmapDescriptorFactory.HUE_ORANGE
+                            else -> BitmapDescriptorFactory.HUE_YELLOW
+                        }
+                        Marker(
+                            state = MarkerState(position = LatLng(alt.station.lat, alt.station.lon)),
+                            title = "Alternativo · ${alt.station.name}",
+                            snippet = String.format(
+                                Locale.getDefault(),
+                                "%.0f kW · desvío %.1f km · llegada ~%.0f%%",
+                                alt.station.maxPowerKw,
+                                alt.deviationKm,
+                                alt.socArrivalPct,
+                            ),
+                            icon = BitmapDescriptorFactory.defaultMarker(altHue),
+                            alpha = 0.8f,
+                            zIndex = 6f,
+                            onClick = {
+                                selectedGoogleExtra = null
+                                selectedPlannedStop = null
+                                selectedCorridorStop = alt
+                                selectedStation = alt.station
+                                true
+                            },
+                        )
+                    }
                 }
-                Marker(
-                    state = MarkerState(position = LatLng(station.lat, station.lon)),
-                    title = station.name,
-                    snippet = String.format(Locale.getDefault(), "%.0f kW", station.maxPowerKw),
-                    icon = BitmapDescriptorFactory.defaultMarker(hue),
-                    onClick = {
-                        selectedGoogleExtra = null
-                        selectedPlannedStop = null
-                        selectedStation = station
-                        true
-                    },
-                )
+            } else {
+                // Sin ruta activa: mostrar los cargadores del viewport filtrados por potencia.
+                state.mapStations.forEach { station ->
+                    val hue = when (station.operationalStatus) {
+                        OperationalStatus.AVAILABLE -> BitmapDescriptorFactory.HUE_GREEN
+                        OperationalStatus.BUSY -> BitmapDescriptorFactory.HUE_ORANGE
+                        OperationalStatus.INACTIVE -> BitmapDescriptorFactory.HUE_RED
+                        OperationalStatus.UNCONFIRMED -> BitmapDescriptorFactory.HUE_AZURE
+                    }
+                    Marker(
+                        state = MarkerState(position = LatLng(station.lat, station.lon)),
+                        title = station.name,
+                        snippet = String.format(Locale.getDefault(), "%.0f kW", station.maxPowerKw),
+                        icon = BitmapDescriptorFactory.defaultMarker(hue),
+                        onClick = {
+                            selectedGoogleExtra = null
+                            selectedPlannedStop = null
+                            selectedCorridorStop = null
+                            selectedStation = station
+                            true
+                        },
+                    )
+                }
             }
 
             state.googleExtraChargers.forEach { extra ->
@@ -302,7 +348,7 @@ fun MapScreen(
             }
         }
 
-        // Barra superior de chips de potencia + resumen de ruta activa si existe
+        // Barra superior: en modo ruta solo resumen + toggle Alternativos; en modo libre chips de potencia.
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -310,17 +356,18 @@ fun MapScreen(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                tonalElevation = 4.dp,
-                shadowElevation = 4.dp,
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    PowerFilterChips(selected = state.powerPreset, onSelect = onSelectPower)
+            if (plan == null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 4.dp,
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        PowerFilterChips(selected = state.powerPreset, onSelect = onSelectPower)
+                    }
                 }
-            }
-            if (plan != null) {
+            } else {
                 val routeSummary = buildList {
                     add(plan.activePreference.label)
                     plan.routeDistanceKm?.let { add(String.format(Locale.getDefault(), "%.0f km", it)) }
@@ -343,21 +390,38 @@ fun MapScreen(
                         },
                     ),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = routeSummary,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = onClearPlan) {
-                            Icon(Icons.Default.Close, contentDescription = "Ocultar ruta")
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = routeSummary,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = onClearPlan) {
+                                Icon(Icons.Default.Close, contentDescription = "Ocultar ruta")
+                            }
+                        }
+                        if (alternativeStops.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                TextButton(onClick = { showAlternativeStops = !showAlternativeStops }) {
+                                    Text(
+                                        text = if (showAlternativeStops) {
+                                            "Mostrando ${alternativeStops.size} alternativos (ocultar)"
+                                        } else {
+                                            "Solo paradas previstas (ver ${alternativeStops.size} alternativos)"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -421,6 +485,7 @@ fun MapScreen(
             onDismissRequest = {
                 selectedStation = null
                 selectedPlannedStop = null
+                selectedCorridorStop = null
             },
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -437,6 +502,20 @@ fun MapScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.ExtraBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                selectedCorridorStop?.let { alt ->
+                    Text(
+                        text = String.format(
+                            Locale.getDefault(),
+                            "ALTERNATIVO EN RUTA · Desvío %.1f km · Llegada ~%.0f %%",
+                            alt.deviationKm,
+                            alt.socArrivalPct,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ElectroColors.Primary,
+                        fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(4.dp))
                 }

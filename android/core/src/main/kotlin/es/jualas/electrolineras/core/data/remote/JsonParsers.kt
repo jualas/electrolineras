@@ -2,6 +2,7 @@ package es.jualas.electrolineras.core.data.remote
 
 import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.Connector
+import es.jualas.electrolineras.core.domain.model.CorridorStop
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
@@ -160,6 +161,26 @@ object JsonParsers {
                 )
             }
         }
+        val altArr = root.optJSONArray("stops") ?: JSONArray()
+        val corridorStops = buildList {
+            for (i in 0 until altArr.length()) {
+                val item = altArr.optJSONObject(i) ?: continue
+                val stationObj = item.optJSONObject("station") ?: continue
+                val station = parseStationObject(stationObj, distanceKm = null) ?: continue
+                if (station.isInactive) continue
+                val cls = item.optString("classification", "safe")
+                if (cls.equals("unreachable", ignoreCase = true)) continue
+                add(
+                    CorridorStop(
+                        station = station,
+                        deviationKm = item.optDouble("deviation_km", 0.0),
+                        routeDistanceKm = item.optDouble("route_distance_km", 0.0),
+                        socArrivalPct = item.optDouble("soc_arrival_pct", 0.0),
+                        classification = cls,
+                    ),
+                )
+            }
+        }
         val warningsArr = root.optJSONArray("warnings") ?: JSONArray()
         val warnings = buildList {
             for (i in 0 until warningsArr.length()) {
@@ -217,6 +238,7 @@ object JsonParsers {
             routePoints = resolvedMainPoints,
             variants = variants,
             plannedStops = plannedStops,
+            corridorStops = corridorStops,
             warnings = warnings,
         )
     } catch (exc: Exception) {
