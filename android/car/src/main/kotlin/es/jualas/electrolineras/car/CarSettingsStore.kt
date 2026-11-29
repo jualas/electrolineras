@@ -32,6 +32,12 @@ class CarSettingsStore(context: Context) {
             prefs.edit().putString(KEY_POWER_PRESET, value.id).apply()
         }
 
+    var excludeCommercialHours: Boolean
+        get() = prefs.getBoolean(KEY_EXCLUDE_COMMERCIAL_HOURS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_EXCLUDE_COMMERCIAL_HOURS, value).apply()
+        }
+
     var vehiclePresetIndex: Int
         get() = prefs.getInt(KEY_VEHICLE_INDEX, 0).coerceIn(0, VehicleProfile.PRESETS.lastIndex)
         set(value) {
@@ -103,6 +109,7 @@ class CarSettingsStore(context: Context) {
         private const val KEY_API_URL = "api_base_url"
         private const val KEY_PRIVATE_TOKEN = "private_token"
         private const val KEY_POWER_PRESET = "power_preset"
+        private const val KEY_EXCLUDE_COMMERCIAL_HOURS = "exclude_commercial_hours"
         private const val KEY_VEHICLE_INDEX = "vehicle_preset_index"
         private const val KEY_VEHICLE_SOC = "vehicle_soc_pct"
         private const val KEY_VEHICLE_NAME = "vehicle_name"

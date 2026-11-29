@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 
+from api.access_filters import passes_access_filters
 from api.config import settings
 from api.query_params import parse_country_list
 from api.routing.charging_plan import (
@@ -242,6 +243,8 @@ def _build_corridor_route_computation(
     adjusted_min_pct: float,
     charging_preferences: ChargingPreferences,
     route_preference: RoutePreference,
+    exclude_commercial_hours: bool = False,
+    exclude_parking: bool = False,
 ) -> tuple[object, int]:
     west, south, east, north = polyline.bbox_expanded(corridor_km * 1000)
     candidates = repo.search(
@@ -255,6 +258,16 @@ def _build_corridor_route_computation(
         limit=10_000,
         offset=0,
     )
+    if exclude_commercial_hours or exclude_parking:
+        candidates = [
+            station
+            for station in candidates
+            if passes_access_filters(
+                station,
+                exclude_parking=exclude_parking,
+                exclude_restricted_hours=exclude_commercial_hours,
+            )
+        ]
 
     wrong_side_penalty_m = settings.route_wrong_side_penalty_km_default * 1000
     route_distance_km = osrm_route.distance_m / 1000.0
@@ -407,6 +420,8 @@ def build_charging_plan(
     min_stop_arrival_soc_pct: float = 10.0,
     max_charge_soc_pct: float = 80.0,
     exclude_slow_chargers: bool = False,
+    exclude_commercial_hours: bool = False,
+    exclude_parking: bool = False,
     consumption_kwh_per_100km: float | None = None,
 ) -> ChargingPlanBuildResult:
     if min_kw is not None and max_kw is not None and min_kw > max_kw:
@@ -460,6 +475,16 @@ def build_charging_plan(
             countries=countries,
             search_radius_m=search_radius_m,
         )
+        if exclude_commercial_hours or exclude_parking:
+            ranked = [
+                (station, dist)
+                for station, dist in ranked
+                if passes_access_filters(
+                    station,
+                    exclude_parking=exclude_parking,
+                    exclude_restricted_hours=exclude_commercial_hours,
+                )
+            ]
         computation = build_emergency_charging_plan(
             ranked,
             profile=vehicle,
@@ -555,6 +580,8 @@ def build_charging_plan(
         adjusted_min_pct=adjusted_min_pct,
         charging_preferences=charging_preferences,
         route_preference=route_preference,
+        exclude_commercial_hours=exclude_commercial_hours,
+        exclude_parking=exclude_parking,
     )
 
     power_fallback_warnings: list[str] = []
@@ -583,6 +610,8 @@ def build_charging_plan(
             adjusted_min_pct=adjusted_min_pct,
             charging_preferences=charging_preferences,
             route_preference=route_preference,
+            exclude_commercial_hours=exclude_commercial_hours,
+            exclude_parking=exclude_parking,
         )
         preferred_score = _route_plan_viability_score(computation, vehicle)
         fallback_score = _route_plan_viability_score(fallback_computation, vehicle)
@@ -646,6 +675,10 @@ def build_charging_plan(
             extra_warnings.append(
                 f"Parada {planned.order} ({stop_name}): estado REVE antiguo "
                 f"(hace ~{int(report.reve_age_minutes)} min) — conviene verificar en vivo."
+            )
+        if planned.station.access_warning:
+            extra_warnings.append(
+                f"Parada {planned.order} ({stop_name}): {planned.station.access_warning}."
             )
 
     if extra_warnings:

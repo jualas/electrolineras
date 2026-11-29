@@ -74,3 +74,84 @@ def test_public_open_with_exclude_parking() -> None:
     street = _station(site_name="Calle Real", access="public")
     assert passes_access_filters(parking, public_open_only=True, exclude_parking=True) is False
     assert passes_access_filters(street, public_open_only=True, exclude_parking=True) is True
+
+
+def test_supermarket_consum_detected_and_sunday_aware() -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from models.station_access import inspect_station_access
+
+    consum = Station(
+        id="consum-100",
+        source="es-nap-dgt",
+        country="ES",
+        site_name="Consum - Villajoyosa",
+        operator="CHARGING TOGETHER SL",
+        location=StationLocation(lat=38.5, lon=-0.23, address="Calle Principal 11"),
+        connectors=[Connector(connector_type="CCS2", power_kw=100.0)],
+        max_power_kw=100.0,
+        access="public",
+        opening_hours=(
+            "Lunes (09:00 - 21:30) Martes (09:00 - 21:30) Miercoles (09:00 - 21:30) "
+            "Jueves (09:00 - 21:30) Viernes (09:00 - 21:30) Sabado (09:00 - 21:30)"
+        ),
+        raw_ref="consum-100",
+    )
+    tz = ZoneInfo("Europe/Madrid")
+    tuesday_noon = datetime(2026, 11, 24, 12, 0, tzinfo=tz)
+    sunday_noon = datetime(2026, 11, 29, 12, 0, tzinfo=tz)
+    tuesday_night = datetime(2026, 11, 24, 23, 0, tzinfo=tz)
+
+    p_tue = inspect_station_access(consum, now=tuesday_noon)
+    p_sun = inspect_station_access(consum, now=sunday_noon)
+    p_night = inspect_station_access(consum, now=tuesday_night)
+
+    assert p_tue.is_supermarket is True
+    assert p_tue.restricted_hours is True
+    assert p_tue.sunday_closed is True
+    assert p_tue.likely_closed_now is False
+    assert p_sun.likely_closed_now is True
+    assert p_night.likely_closed_now is True
+    assert passes_access_filters(consum, exclude_restricted_hours=True) is False
+    assert passes_access_filters(consum, exclude_restricted_hours=False) is True
+
+
+def test_exclude_parking_also_drops_restricted_telpark_apk_and_hotels() -> None:
+    telpark = _station(site_name="Telpark - San Agustín", access="restricted", max_power_kw=22.0)
+    apk = Station(
+        id="apk-1",
+        source="es-nap-dgt",
+        country="ES",
+        site_name="Escolapios",
+        operator="APK ELECTRIC, S.L.",
+        location=StationLocation(lat=37.17, lon=-3.60, address="Virgen del Mayor Dolor 11"),
+        connectors=[Connector(connector_type="iec62196T2", power_kw=7.4)],
+        max_power_kw=7.4,
+        access=None,
+        raw_ref="apk-1",
+    )
+    hotel = _station(site_name="21XP22", address="Hotel Vincci Albayzín - Carrera de la Virgen", max_power_kw=22.0)
+    street = _station(site_name="E-GR-001", address="Calle María Moliner 1", access="public", max_power_kw=22.0)
+
+    assert passes_access_filters(telpark, exclude_parking=True) is False
+    assert passes_access_filters(apk, exclude_parking=True) is False
+    assert passes_access_filters(hotel, exclude_parking=True) is False
+    assert passes_access_filters(street, exclude_parking=True) is True
+
+
+def test_destination_stay_segments_surface_vs_parking_slow_chargers() -> None:
+    from api.routing.charging_plan import VehicleEnergyProfile
+    from api.routing.destination_stay import analyze_destination_stay
+
+    profile = VehicleEnergyProfile(
+        soc_percent=75.0,
+        usable_capacity_kwh=57.5,
+        consumption_wh_per_km=160.0,
+    )
+    telpark = _station(site_name="Telpark Centro", access="restricted", max_power_kw=22.0)
+    advice = analyze_destination_stay([(telpark, 0.4)], profile=profile, radius_km=10.0)
+    assert advice.bands.ac_slow == 1
+    assert advice.bands.ac_slow_surface == 0
+    assert advice.bands.ac_slow_parking == 1
+    assert any("en superficie" in w for w in advice.warnings)

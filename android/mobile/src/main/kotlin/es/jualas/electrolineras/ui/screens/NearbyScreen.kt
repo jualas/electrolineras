@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,7 @@ fun NearbyScreen(
     onRequestLocationPermission: () -> Unit,
     onRefresh: () -> Unit,
     onSelectPower: (PowerPreset) -> Unit,
+    onToggleExcludeCommercialHours: (Boolean) -> Unit,
     onVerifyStation: (String) -> Unit,
     onSearchGoogleExtra: () -> Unit,
     onClearGoogleExtra: () -> Unit,
@@ -89,6 +91,11 @@ fun NearbyScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 PowerFilterChips(selected = state.powerPreset, onSelect = onSelectPower)
+                FilterChip(
+                    selected = state.excludeCommercialHours,
+                    onClick = { onToggleExcludeCommercialHours(!state.excludeCommercialHours) },
+                    label = { Text("Solo 24/7 (sin supermercados)") },
+                )
 
                 if (state.location != null) {
                     Spacer(Modifier.height(6.dp))

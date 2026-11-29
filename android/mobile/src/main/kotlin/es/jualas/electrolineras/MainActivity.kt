@@ -105,6 +105,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                     },
                     onRefresh = vm::refreshLocationAndNearby,
                     onSelectPower = vm::selectPowerPreset,
+                    onToggleExcludeCommercialHours = { vm.setExcludeCommercialHours(it) },
                     onVerifyStation = vm::verifyStation,
                     onSearchGoogleExtra = {
                         state.location?.let { vm.searchGoogleExtraAt(it.lat, it.lon, 15_000) }
@@ -134,6 +135,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                     onRemoveWaypoint = vm::removeWaypointAt,
                     onMoveWaypoint = vm::moveWaypoint,
                     onToggleRoundTrip = vm::setRoundTrip,
+                    onToggleExcludeCommercialHours = vm::setExcludeCommercialHours,
                     onSelectPreference = vm::selectRoutePreference,
                     onSelectTripCondition = vm::selectTripCondition,
                     onSocChange = vm::updateVehicleSoc,

@@ -217,6 +217,8 @@ class ChargingPlanStrategyResult(BaseModel):
 
 class DestinationChargingBandsResult(BaseModel):
     ac_slow: int
+    ac_slow_surface: int = 0
+    ac_slow_parking: int = 0
     ac_fast: int
     dc_fast: int
     hpc: int
@@ -234,6 +236,10 @@ class DestinationChargerOption(BaseModel):
     lat: float
     lon: float
     power_band: str
+    access_class: str | None = None
+    is_indoor_parking: bool = False
+    is_supermarket: bool = False
+    access_warning: str | None = None
 
 
 class DestinationStayAdviceResult(BaseModel):

@@ -73,6 +73,7 @@ fun PlanScreen(
     onRemoveWaypoint: (Int) -> Unit,
     onMoveWaypoint: (Int, Int) -> Unit,
     onToggleRoundTrip: (Boolean, Boolean) -> Unit,
+    onToggleExcludeCommercialHours: (Boolean, Boolean) -> Unit,
     onSelectPreference: (RoutePreference, Boolean) -> Unit,
     onSelectTripCondition: (TripCondition, Boolean) -> Unit,
     onSocChange: (Int) -> Unit,
@@ -174,6 +175,30 @@ fun PlanScreen(
                         Switch(
                             checked = state.roundTrip,
                             onCheckedChange = { onToggleRoundTrip(it, state.chargingPlan != null) },
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Solo acceso 24/7 (sin supermercados)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Evita supermercados y horarios comerciales (domingos, festivos o noche)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.excludeCommercialHours,
+                            onCheckedChange = { onToggleExcludeCommercialHours(it, state.chargingPlan != null) },
                         )
                     }
 

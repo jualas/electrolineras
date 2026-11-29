@@ -9,6 +9,7 @@ from api.routing.charging_plan import (
     effective_consumption_wh_per_km,
 )
 from models.station import Station
+from models.station_access import inspect_station_access
 
 STRATEGY_ARRIVE_WITH_BUFFER = "arrive_with_buffer"
 
@@ -27,6 +28,8 @@ class DestinationChargingBands:
     total: int
     best_max_kw: float
     nearest_km: float | None
+    ac_slow_surface: int = 0
+    ac_slow_parking: int = 0
 
 
 @dataclass(frozen=True)
@@ -57,13 +60,23 @@ def classify_power_band(max_kw: float) -> str:
 
 def _band_counts(stations: list[Station]) -> DestinationChargingBands:
     counts = {POWER_BAND_AC_SLOW: 0, POWER_BAND_AC_FAST: 0, POWER_BAND_DC: 0, POWER_BAND_HPC: 0}
+    ac_slow_surface = 0
+    ac_slow_parking = 0
     best_kw = 0.0
     for station in stations:
         band = classify_power_band(station.max_power_kw)
         counts[band] += 1
+        if band == POWER_BAND_AC_SLOW:
+            access_profile = inspect_station_access(station)
+            if access_profile.is_indoor_parking:
+                ac_slow_parking += 1
+            else:
+                ac_slow_surface += 1
         best_kw = max(best_kw, station.max_power_kw)
     return DestinationChargingBands(
         ac_slow=counts[POWER_BAND_AC_SLOW],
+        ac_slow_surface=ac_slow_surface,
+        ac_slow_parking=ac_slow_parking,
         ac_fast=counts[POWER_BAND_AC_FAST],
         dc_fast=counts[POWER_BAND_DC],
         hpc=counts[POWER_BAND_HPC],
@@ -87,6 +100,8 @@ def analyze_destination_stay(
         nearest_km = min(distance_km for _, distance_km in stations_with_distance)
         bands = DestinationChargingBands(
             ac_slow=bands.ac_slow,
+            ac_slow_surface=bands.ac_slow_surface,
+            ac_slow_parking=bands.ac_slow_parking,
             ac_fast=bands.ac_fast,
             dc_fast=bands.dc_fast,
             hpc=bands.hpc,
@@ -156,11 +171,21 @@ def analyze_destination_stay(
                 f"recomendamos ≥{recommended_soc:.0f} % para moverte en la zona."
             )
 
+    if bands.ac_slow > 0 and bands.ac_slow_surface == 0:
+        warnings.append(
+            "Los cargadores lentos (≤22 kW) del destino están dentro de parkings o garajes "
+            "(sin lentos en superficie detectados)."
+        )
+
     summary_parts = [
         f"{bands.total} cargadores en {radius_km:.0f} km",
         f"mejor potencia {bands.best_max_kw:.0f} kW",
         f"recomendado llegar con ≥{recommended_soc:.0f} %",
     ]
+    if bands.ac_slow > 0:
+        summary_parts.append(
+            f"lentos superficie: {bands.ac_slow_surface}/{bands.ac_slow}"
+        )
     if bands.nearest_km is not None:
         summary_parts.insert(1, f"más cercano {bands.nearest_km:.1f} km")
 

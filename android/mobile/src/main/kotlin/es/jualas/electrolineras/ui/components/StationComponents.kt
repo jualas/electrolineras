@@ -64,6 +64,7 @@ fun PowerFilterChips(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OperationalStatusRow(station: Station, modifier: Modifier = Modifier) {
     val (bg, fg, label) = when (station.operationalStatus) {
@@ -74,11 +75,12 @@ fun OperationalStatusRow(station: Station, modifier: Modifier = Modifier) {
     }
     val ageLabel = station.formatAgeLabel()
     val stale = station.isTelemetryStale()
+    val envBadge = station.environmentBadge()
 
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = label,
@@ -90,12 +92,35 @@ fun OperationalStatusRow(station: Station, modifier: Modifier = Modifier) {
                 .background(bg)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         )
+        if (envBadge != null) {
+            val badgeBg = if (station.likelyClosedNow || station.isSupermarket) {
+                ElectroColors.BusyBg
+            } else {
+                ElectroColors.UnknownBg
+            }
+            val badgeFg = if (station.likelyClosedNow || station.isSupermarket) {
+                ElectroColors.Busy
+            } else {
+                ElectroColors.Unknown
+            }
+            Text(
+                text = envBadge,
+                color = badgeFg,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(badgeBg)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
         if (ageLabel != null) {
             Text(
                 text = if (stale) "$ageLabel (antiguo)" else ageLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (stale) ElectroColors.Busy else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = if (stale) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.align(Alignment.CenterVertically),
             )
         }
     }

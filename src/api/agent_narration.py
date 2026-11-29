@@ -81,6 +81,10 @@ def nearest_destination_chargers_from_ranked(
                 lat=station.location.lat,
                 lon=station.location.lon,
                 power_band=classify_power_band(station.max_power_kw),
+                access_class=station.access_class,
+                is_indoor_parking=station.is_indoor_parking,
+                is_supermarket=station.is_supermarket,
+                access_warning=station.access_warning,
             )
         )
     return options
@@ -218,6 +222,8 @@ def destination_stay_to_schema(
         arrival_gap_pct=advice.arrival_gap_pct,
         bands={
             "ac_slow": advice.bands.ac_slow,
+            "ac_slow_surface": advice.bands.ac_slow_surface,
+            "ac_slow_parking": advice.bands.ac_slow_parking,
             "ac_fast": advice.bands.ac_fast,
             "dc_fast": advice.bands.dc_fast,
             "hpc": advice.bands.hpc,

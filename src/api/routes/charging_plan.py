@@ -355,6 +355,19 @@ def stations_charging_plan(
         bool,
         Query(description="Excluir cargadores lentos (AC / <50 kW) del plan en ruta"),
     ] = False,
+    exclude_commercial_hours: Annotated[
+        bool,
+        Query(
+            description=(
+                "Excluir supermercados, centros comerciales y cargadores con horario "
+                "restringido (útil en domingos, festivos o viajes nocturnos)"
+            )
+        ),
+    ] = False,
+    exclude_parking: Annotated[
+        bool,
+        Query(description="Excluir cargadores dentro de parkings/garajes cerrados"),
+    ] = False,
     consumption_kwh_per_100km: Annotated[
         float | None,
         Query(gt=0, le=50, description="Consumo (kWh/100 km); alternativa a consumption_wh_per_km"),
@@ -405,6 +418,8 @@ def stations_charging_plan(
         min_stop_arrival_soc_pct=min_stop_arrival_soc_pct,
         max_charge_soc_pct=max_charge_soc_pct,
         exclude_slow_chargers=exclude_slow_chargers,
+        exclude_commercial_hours=exclude_commercial_hours,
+        exclude_parking=exclude_parking,
         consumption_kwh_per_100km=consumption_kwh_per_100km,
     )
     return charging_plan_to_response(built)

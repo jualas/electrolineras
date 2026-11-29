@@ -45,12 +45,28 @@ data class Station(
     val dynamicPriceEurKwh: Double? = null,
     val dynamicUpdatedAtIso: String? = null,
     val distanceKm: Double? = null,
+    val accessClass: String? = null,
+    val isSupermarket: Boolean = false,
+    val isIndoorParking: Boolean = false,
+    val restrictedHours: Boolean = false,
+    val sundayClosed: Boolean = false,
+    val likelyClosedNow: Boolean = false,
+    val accessWarning: String? = null,
 ) {
     val operationalStatus: OperationalStatus
         get() = OperationalStatus.fromRaw(dynamicStatusRaw)
 
     val isInactive: Boolean
         get() = operationalStatus == OperationalStatus.INACTIVE
+
+    fun environmentBadge(): String? = when {
+        isSupermarket && likelyClosedNow -> "Supermercado · posible cerrado"
+        isSupermarket -> "Supermercado · horario comercial"
+        isIndoorParking -> "Parking / garaje"
+        restrictedHours && likelyClosedNow -> "Horario comercial · cerrado ahora"
+        restrictedHours -> "Horario comercial"
+        else -> null
+    }
 
     fun telemetryAgeMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long? {
         val raw = dynamicUpdatedAtIso?.trim().orEmpty()

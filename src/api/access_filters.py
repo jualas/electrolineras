@@ -1,56 +1,34 @@
 from __future__ import annotations
 
-import re
-
 from models.station import Station
-
-CC_KEYWORDS = (
-    "centro comercial",
-    "shopping",
-    "cc ",
-    " c.c.",
-    "leroy merlin",
-    "ikea",
-    "carrefour",
-    "el corte ingles",
-    "outlet",
-    "mall",
-    "hipercor",
-    "mercadona",
-    "walmart",
-    "galeria comercial",
-    "parque comercial",
-    "retail park",
+from models.station_access import (
+    PARKING_KEYWORDS,
+    RETAIL_COMMERCIAL_KEYWORDS,
+    SUPERMARKET_KEYWORDS,
+    StationAccessProfile,
+    inspect_station_access,
 )
 
-PARKING_KEYWORDS = (
-    "parking",
-    "aparcamiento",
-    "garaje",
-    "estacionamento",
-)
+CC_KEYWORDS = SUPERMARKET_KEYWORDS + RETAIL_COMMERCIAL_KEYWORDS
 
 # Super/CC con DC ≥ este umbral se mantienen en mapa y plan (carga + compra/comer).
 COMMERCIAL_KEEP_MIN_KW = 60.0
 
+__all__ = [
+    "CC_KEYWORDS",
+    "COMMERCIAL_KEEP_MIN_KW",
+    "PARKING_KEYWORDS",
+    "StationAccessProfile",
+    "classify_access",
+    "has_ad_hoc_payment",
+    "inspect_station_access",
+    "is_high_power_commercial",
+    "passes_access_filters",
+]
+
 
 def classify_access(station: Station) -> str:
-    text = f"{station.site_name or ''} {station.location.address or ''}".lower()
-    normalized = re.sub(r"\s+", " ", text)
-
-    if any(keyword in normalized for keyword in CC_KEYWORDS):
-        return "commercial_parking"
-
-    if station.access == "restricted" or station.access == "inBuilding":
-        return "indoor"
-
-    if any(keyword in normalized for keyword in PARKING_KEYWORDS):
-        return "public_parking"
-
-    if station.access == "public":
-        return "public_open"
-
-    return "unknown"
+    return inspect_station_access(station).access_class
 
 
 def is_high_power_commercial(station: Station, *, min_kw: float = COMMERCIAL_KEEP_MIN_KW) -> bool:
@@ -70,14 +48,19 @@ def passes_access_filters(
     public_open_only: bool = False,
     exclude_commercial: bool = False,
     exclude_parking: bool = False,
+    exclude_restricted_hours: bool = False,
     ad_hoc_only: bool = False,
 ) -> bool:
-    access_class = classify_access(station)
+    profile = inspect_station_access(station)
+    access_class = profile.access_class
 
     if exclude_commercial and access_class == "commercial_parking":
         return False
 
-    if exclude_parking and access_class == "public_parking":
+    if exclude_restricted_hours and (profile.restricted_hours or profile.is_supermarket):
+        return False
+
+    if exclude_parking and profile.is_indoor_parking:
         return False
 
     if public_open_only and access_class == "indoor":

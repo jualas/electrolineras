@@ -38,21 +38,26 @@ class ElectrolinerasApiClient(
         minKw: Double?,
         maxKw: Double?,
         excludeInactive: Boolean,
+        excludeParking: Boolean,
+        excludeRestrictedHours: Boolean,
         limit: Int,
     ): List<Station> {
         // /stations/nearby admite hasta 10 000 m; si no devuelve resultados en carretera/sierra,
         // hacemos fallback a /stations/nearest-live (hasta 50 km).
         val clampedRadius = radiusMeters.coerceIn(500, MAX_NEARBY_RADIUS_M)
+        val publicOpenOnly = !excludeParking && (maxKw == null || maxKw > 22.0)
         val url = baseUrl("/api/v1/stations/nearby").newBuilder()
             .addQueryParameter("lat", lat.format6())
             .addQueryParameter("lon", lon.format6())
             .addQueryParameter("radius_m", clampedRadius.toString())
-            .addQueryParameter("public_open_only", "true")
+            .addQueryParameter("public_open_only", publicOpenOnly.toString())
             .addQueryParameter("exclude_inactive", excludeInactive.toString())
             .addQueryParameter("limit", limit.toString())
             .apply {
                 if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
                 if (maxKw != null && maxKw > 0.0) addQueryParameter("max_kw", maxKw.format1())
+                if (excludeParking) addQueryParameter("exclude_parking", "true")
+                if (excludeRestrictedHours) addQueryParameter("exclude_restricted_hours", "true")
             }
             .build()
         val nearby = JsonParsers.parseNearbyStations(executeGet(url.toString()))
@@ -66,6 +71,8 @@ class ElectrolinerasApiClient(
             minKw = minKw,
             maxKw = maxKw,
             excludeInactive = excludeInactive,
+            excludeParking = excludeParking,
+            excludeRestrictedHours = excludeRestrictedHours,
         )
     }
 
@@ -76,16 +83,21 @@ class ElectrolinerasApiClient(
         minKw: Double?,
         maxKw: Double?,
         excludeInactive: Boolean,
+        excludeParking: Boolean,
+        excludeRestrictedHours: Boolean,
     ): List<Station> {
+        val publicOpenOnly = !excludeParking && (maxKw == null || maxKw > 22.0)
         val url = baseUrl("/api/v1/stations/nearest-live").newBuilder()
             .addQueryParameter("lat", lat.format6())
             .addQueryParameter("lon", lon.format6())
             .addQueryParameter("radius_m", radiusMeters.toString())
-            .addQueryParameter("public_open_only", "true")
+            .addQueryParameter("public_open_only", publicOpenOnly.toString())
             .addQueryParameter("exclude_inactive", excludeInactive.toString())
             .apply {
                 if (minKw != null) addQueryParameter("min_kw", minKw.format1())
                 if (maxKw != null && maxKw > 0.0) addQueryParameter("max_kw", maxKw.format1())
+                if (excludeParking) addQueryParameter("exclude_parking", "true")
+                if (excludeRestrictedHours) addQueryParameter("exclude_restricted_hours", "true")
             }
             .build()
         return JsonParsers.parseNearestLiveStation(executeGet(url.toString()))?.let(::listOf) ?: emptyList()
@@ -96,6 +108,8 @@ class ElectrolinerasApiClient(
         minKw: Double?,
         maxKw: Double?,
         availableOnly: Boolean,
+        excludeParking: Boolean,
+        excludeCommercial: Boolean,
         limit: Int,
     ): List<Station> {
         val bbox = String.format(
@@ -106,15 +120,18 @@ class ElectrolinerasApiClient(
             bounds.east,
             bounds.north,
         )
+        val publicOpenOnly = !excludeParking && (maxKw == null || maxKw > 22.0)
         val url = baseUrl("/api/v1/stations").newBuilder()
             .addQueryParameter("format", "json")
             .addQueryParameter("bbox", bbox)
-            .addQueryParameter("public_open_only", "true")
+            .addQueryParameter("public_open_only", publicOpenOnly.toString())
             .addQueryParameter("limit", limit.toString())
             .apply {
                 if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
                 if (maxKw != null && maxKw > 0.0) addQueryParameter("max_kw", maxKw.format1())
                 if (availableOnly) addQueryParameter("available_only", "true")
+                if (excludeParking) addQueryParameter("exclude_parking", "true")
+                if (excludeCommercial) addQueryParameter("exclude_commercial", "true")
             }
             .build()
         return JsonParsers.parseStationList(executeGet(url.toString()))
@@ -169,6 +186,7 @@ class ElectrolinerasApiClient(
         preference: RoutePreference,
         terrainFactor: Double,
         minKw: Double?,
+        excludeCommercialHours: Boolean,
     ): ChargingPlan {
         val url = baseUrl("/api/v1/stations/charging-plan").newBuilder()
             .addQueryParameter("origin_lat", originLat.format6())
@@ -192,6 +210,7 @@ class ElectrolinerasApiClient(
                     addQueryParameter("vehicle_preset_id", it)
                 }
                 if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
+                if (excludeCommercialHours) addQueryParameter("exclude_commercial_hours", "true")
             }
             .build()
         return JsonParsers.parseChargingPlan(executeGet(url.toString()))

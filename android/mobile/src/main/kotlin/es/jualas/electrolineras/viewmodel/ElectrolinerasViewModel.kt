@@ -33,6 +33,7 @@ data class ElectrolinerasUiState(
     val location: DeviceCoords? = null,
     val locating: Boolean = false,
     val powerPreset: PowerPreset = PowerPreset.TRIP_100,
+    val excludeCommercialHours: Boolean = false,
     val nearbyStations: List<Station> = emptyList(),
     val nearbyLoading: Boolean = false,
     val nearbyError: String? = null,
@@ -84,6 +85,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         ElectrolinerasUiState(
             hasLocationPermission = locationProvider.hasLocationPermission(),
             powerPreset = settings.powerPreset,
+            excludeCommercialHours = settings.excludeCommercialHours,
             vehicleProfile = settings.currentVehicleProfile(),
             apiBaseUrl = settings.apiBaseUrl,
             hasPrivateToken = !settings.privateToken.isNullOrBlank(),
@@ -127,8 +129,18 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         _uiState.value.location?.let { loadNearbyFor(it) }
     }
 
+    fun setExcludeCommercialHours(enabled: Boolean, recomputePlanIfReady: Boolean = false) {
+        settings.excludeCommercialHours = enabled
+        _uiState.update { it.copy(excludeCommercialHours = enabled) }
+        _uiState.value.location?.let { loadNearbyFor(it) }
+        if (recomputePlanIfReady && _uiState.value.selectedDestination != null && _uiState.value.location != null) {
+            computeChargingPlan()
+        }
+    }
+
     private fun loadNearbyFor(coords: DeviceCoords) {
-        val preset = _uiState.value.powerPreset
+        val state = _uiState.value
+        val preset = state.powerPreset
         viewModelScope.launch {
             _uiState.update { it.copy(nearbyLoading = true, nearbyError = null) }
             try {
@@ -139,6 +151,8 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                     minKw = preset.minKw,
                     maxKw = preset.maxKw,
                     excludeInactive = true,
+                    excludeParking = preset.excludeParking,
+                    excludeRestrictedHours = state.excludeCommercialHours,
                     limit = 25,
                 )
                 _uiState.update {
@@ -156,7 +170,8 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun loadStationsInBounds(bounds: BoundingBox) {
-        val preset = _uiState.value.powerPreset
+        val state = _uiState.value
+        val preset = state.powerPreset
         viewModelScope.launch {
             _uiState.update { it.copy(mapLoading = true) }
             try {
@@ -164,6 +179,8 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                     bounds = bounds,
                     minKw = preset.minKw,
                     maxKw = preset.maxKw,
+                    excludeParking = preset.excludeParking,
+                    excludeCommercial = state.excludeCommercialHours,
                     limit = 350,
                 )
                 _uiState.update { it.copy(mapStations = list, mapLoading = false) }
@@ -380,6 +397,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                     preference = state.routePreference,
                     terrainFactor = state.tripCondition.factor,
                     minKw = state.powerPreset.minKw ?: 100.0,
+                    excludeCommercialHours = state.excludeCommercialHours,
                 )
                 val plan = rawPlan.copy(
                     waypoints = effectiveWaypoints,

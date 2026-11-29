@@ -61,6 +61,7 @@ class StationDetailScreen(
             }
             val infoRow = Row.Builder().setTitle(subtitle)
             station.address?.let { infoRow.addText(it) }
+            station.accessWarning?.let { infoRow.addText("Aviso acceso: $it") }
             pane.addRow(infoRow.build())
 
             val rel = reliability

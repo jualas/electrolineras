@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+from models.station_access import AccessClass, inspect_station_access
 
 
 class ExternalUserComment(BaseModel):
@@ -50,6 +52,41 @@ class Station(BaseModel):
     external_comments: list[ExternalUserComment] = Field(default_factory=list)
     external_rating_updated_at: datetime | None = None
     ocm_poi_id: int | None = None
+
+    @computed_field
+    @property
+    def access_class(self) -> AccessClass:
+        return inspect_station_access(self).access_class
+
+    @computed_field
+    @property
+    def is_supermarket(self) -> bool:
+        return inspect_station_access(self).is_supermarket
+
+    @computed_field
+    @property
+    def is_indoor_parking(self) -> bool:
+        return inspect_station_access(self).is_indoor_parking
+
+    @computed_field
+    @property
+    def restricted_hours(self) -> bool:
+        return inspect_station_access(self).restricted_hours
+
+    @computed_field
+    @property
+    def sunday_closed(self) -> bool:
+        return inspect_station_access(self).sunday_closed
+
+    @computed_field
+    @property
+    def likely_closed_now(self) -> bool:
+        return inspect_station_access(self).likely_closed_now
+
+    @computed_field
+    @property
+    def access_warning(self) -> str | None:
+        return inspect_station_access(self).access_warning
 
 
 class ParseStats(BaseModel):

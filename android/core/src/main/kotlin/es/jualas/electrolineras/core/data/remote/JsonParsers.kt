@@ -369,6 +369,13 @@ object JsonParsers {
             dynamicPriceEurKwh = obj.optNullableDouble("dynamic_price_eur_kwh"),
             dynamicUpdatedAtIso = obj.optNullableString("dynamic_updated_at"),
             distanceKm = distanceKm,
+            accessClass = obj.optNullableString("access_class"),
+            isSupermarket = obj.optBoolean("is_supermarket", false),
+            isIndoorParking = obj.optBoolean("is_indoor_parking", false),
+            restrictedHours = obj.optBoolean("restricted_hours", false),
+            sundayClosed = obj.optBoolean("sunday_closed", false),
+            likelyClosedNow = obj.optBoolean("likely_closed_now", false),
+            accessWarning = obj.optNullableString("access_warning"),
         )
     }
 

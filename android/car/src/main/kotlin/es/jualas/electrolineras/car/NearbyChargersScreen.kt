@@ -162,9 +162,14 @@ class NearbyChargersScreen(
             PowerFilterScreen(
                 carContext = carContext,
                 currentPreset = activePreset,
-                onSelect = { chosen ->
+                excludeCommercialHours = settings.excludeCommercialHours,
+                onSelectPreset = { chosen ->
                     activePreset = chosen
                     settings.powerPreset = chosen
+                    loadNearby()
+                },
+                onToggleCommercialHours = { enabled ->
+                    settings.excludeCommercialHours = enabled
                     loadNearby()
                 },
             ),
@@ -182,6 +187,7 @@ class NearbyChargersScreen(
         val metaParts = buildList {
             station.operator?.let(::add)
             add(statusLabel)
+            station.environmentBadge()?.let(::add)
             station.dynamicPriceEurKwh?.let {
                 add(String.format(Locale.getDefault(), "%.2f €/kWh", it))
             }
@@ -261,6 +267,8 @@ class NearbyChargersScreen(
                         minKw = activePreset.minKw,
                         maxKw = activePreset.maxKw,
                         excludeInactive = true,
+                        excludeParking = activePreset.excludeParking,
+                        excludeRestrictedHours = settings.excludeCommercialHours,
                         limit = MAX_CAR_ITEMS,
                     )
                 }

@@ -33,6 +33,8 @@ interface ElectrolinerasRepository {
         minKw: Double? = 100.0,
         maxKw: Double? = null,
         excludeInactive: Boolean = true,
+        excludeParking: Boolean = false,
+        excludeRestrictedHours: Boolean = false,
         limit: Int = 20,
     ): List<Station>
 
@@ -41,6 +43,8 @@ interface ElectrolinerasRepository {
         minKw: Double? = null,
         maxKw: Double? = null,
         availableOnly: Boolean = false,
+        excludeParking: Boolean = false,
+        excludeCommercial: Boolean = false,
         limit: Int = 400,
     ): List<Station>
 
@@ -68,6 +72,7 @@ interface ElectrolinerasRepository {
         preference: RoutePreference = RoutePreference.FASTEST,
         terrainFactor: Double = 1.0,
         minKw: Double? = 100.0,
+        excludeCommercialHours: Boolean = false,
     ): ChargingPlan
 
     suspend fun fetchLiveVehicleState(): LiveVehicleState

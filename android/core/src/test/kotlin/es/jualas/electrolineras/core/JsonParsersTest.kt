@@ -200,4 +200,39 @@ class JsonParsersTest {
         assertEquals(20.5, live.efficiencyKwhPer100Km ?: 0.0, 0.01)
         assertEquals("android_car", live.source)
     }
+
+    @Test
+    fun parsesSupermarketAndParkingAccessMetadata() {
+        val raw = """
+            {
+              "results": [
+                {
+                  "distance_km": 0.9,
+                  "station": {
+                    "id": "consum-100",
+                    "site_name": "Consum Villajoyosa",
+                    "operator": "CHARGING TOGETHER",
+                    "max_power_kw": 100.0,
+                    "access_class": "commercial_parking",
+                    "is_supermarket": true,
+                    "is_indoor_parking": false,
+                    "restricted_hours": true,
+                    "sunday_closed": true,
+                    "likely_closed_now": true,
+                    "access_warning": "Supermercado · puede estar cerrado ahora",
+                    "location": { "lat": 38.5, "lon": -0.23, "address": "Calle 1" }
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val stations = JsonParsers.parseNearbyStations(raw)
+        assertEquals(1, stations.size)
+        val st = stations.first()
+        assertTrue(st.isSupermarket)
+        assertFalse(st.isIndoorParking)
+        assertTrue(st.sundayClosed)
+        assertTrue(st.likelyClosedNow)
+        assertEquals("Supermercado · posible cerrado", st.environmentBadge())
+    }
 }

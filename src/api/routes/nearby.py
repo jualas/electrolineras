@@ -62,6 +62,7 @@ def _apply_access_filters(
     public_open_only: bool,
     exclude_commercial: bool,
     exclude_parking: bool,
+    exclude_restricted_hours: bool = False,
     ad_hoc_only: bool,
     exclude_inactive: bool = True,
 ) -> list[tuple[float, Station]]:
@@ -74,6 +75,7 @@ def _apply_access_filters(
             public_open_only=public_open_only,
             exclude_commercial=exclude_commercial,
             exclude_parking=exclude_parking,
+            exclude_restricted_hours=exclude_restricted_hours,
             ad_hoc_only=ad_hoc_only,
         )
     ]
@@ -112,7 +114,11 @@ def stations_nearby(
     ] = False,
     exclude_parking: Annotated[
         bool,
-        Query(description="Excluir parkings/garajes (heurística por nombre/dirección)"),
+        Query(description="Excluir parkings/garajes (solo superficie)"),
+    ] = False,
+    exclude_restricted_hours: Annotated[
+        bool,
+        Query(description="Excluir supermercados, comercios y cargadores con horario restringido"),
     ] = False,
     ad_hoc_only: Annotated[
         bool,
@@ -197,6 +203,7 @@ def stations_nearby(
         public_open_only=public_open_only,
         exclude_commercial=exclude_commercial,
         exclude_parking=exclude_parking,
+        exclude_restricted_hours=exclude_restricted_hours,
         ad_hoc_only=ad_hoc_only,
         exclude_inactive=exclude_inactive,
     )[:limit]
@@ -232,6 +239,7 @@ def _nearest_in_radius(
     public_open_only: bool,
     exclude_commercial: bool,
     exclude_parking: bool,
+    exclude_restricted_hours: bool = False,
     ad_hoc_only: bool,
     exclude_inactive: bool = True,
 ) -> tuple[float, Station] | None:
@@ -250,6 +258,7 @@ def _nearest_in_radius(
         public_open_only=public_open_only,
         exclude_commercial=exclude_commercial,
         exclude_parking=exclude_parking,
+        exclude_restricted_hours=exclude_restricted_hours,
         ad_hoc_only=ad_hoc_only,
         exclude_inactive=exclude_inactive,
     )
@@ -284,7 +293,11 @@ def stations_nearest_live(
     exclude_commercial: Annotated[bool, Query(description="Excluir centros comerciales")] = False,
     exclude_parking: Annotated[
         bool,
-        Query(description="Excluir parkings/garajes"),
+        Query(description="Excluir parkings/garajes (solo superficie)"),
+    ] = False,
+    exclude_restricted_hours: Annotated[
+        bool,
+        Query(description="Excluir supermercados, comercios y horario restringido"),
     ] = False,
     ad_hoc_only: Annotated[bool, Query(description="Solo pago ad-hoc")] = False,
     exclude_inactive: Annotated[
@@ -315,6 +328,7 @@ def stations_nearest_live(
         public_open_only=public_open_only,
         exclude_commercial=exclude_commercial,
         exclude_parking=exclude_parking,
+        exclude_restricted_hours=exclude_restricted_hours,
         ad_hoc_only=ad_hoc_only,
         exclude_inactive=exclude_inactive,
     )
@@ -331,6 +345,7 @@ def stations_nearest_live(
             public_open_only=public_open_only,
             exclude_commercial=exclude_commercial,
             exclude_parking=exclude_parking,
+            exclude_restricted_hours=exclude_restricted_hours,
             ad_hoc_only=ad_hoc_only,
             exclude_inactive=exclude_inactive,
         )
