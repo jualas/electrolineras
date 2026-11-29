@@ -5,6 +5,7 @@ import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
 import es.jualas.electrolineras.core.domain.model.LiveVehicleState
+import es.jualas.electrolineras.core.domain.model.RoutePoint
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
@@ -63,6 +64,7 @@ interface ElectrolinerasRepository {
         destinationLat: Double,
         destinationLon: Double,
         vehicle: VehicleProfile,
+        waypoints: List<RoutePoint> = emptyList(),
         preference: RoutePreference = RoutePreference.FASTEST,
         terrainFactor: Double = 1.0,
         minKw: Double? = 100.0,

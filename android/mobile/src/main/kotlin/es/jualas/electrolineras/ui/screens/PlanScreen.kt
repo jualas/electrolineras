@@ -16,8 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddLocationAlt
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SyncAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -57,6 +63,12 @@ fun PlanScreen(
     onDestinationQueryChange: (String) -> Unit,
     onSearchDestination: () -> Unit,
     onSelectDestination: (GeocodePlace) -> Unit,
+    onWaypointQueryChange: (String) -> Unit,
+    onSearchWaypoint: () -> Unit,
+    onAddWaypoint: (GeocodePlace) -> Unit,
+    onRemoveWaypoint: (Int) -> Unit,
+    onMoveWaypoint: (Int, Int) -> Unit,
+    onToggleRoundTrip: (Boolean, Boolean) -> Unit,
     onSelectPreference: (RoutePreference, Boolean) -> Unit,
     onSelectTripCondition: (TripCondition, Boolean) -> Unit,
     onSocChange: (Int) -> Unit,
@@ -119,6 +131,113 @@ fun PlanScreen(
                                     .padding(12.dp),
                             )
                             if (idx < state.geocodeSuggestions.lastIndex) {
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Ida y vuelta + Puntos intermedios
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.SyncAlt, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Column {
+                                Text(
+                                    text = "Ida y vuelta",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "Regresa al punto de salida calculando recargas para todo el viaje",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = state.roundTrip,
+                            onCheckedChange = { onToggleRoundTrip(it, state.chargingPlan != null) },
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
+
+                    Text(
+                        text = "Puntos intermedios (${state.waypoints.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+
+                    state.waypoints.forEachIndexed { index, wp ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${index + 1}. ${wp.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (index > 0) {
+                                IconButton(onClick = { onMoveWaypoint(index, -1) }) {
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Subir", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (index < state.waypoints.lastIndex) {
+                                IconButton(onClick = { onMoveWaypoint(index, 1) }) {
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Bajar", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            IconButton(onClick = { onRemoveWaypoint(index) }) {
+                                Icon(Icons.Default.Close, contentDescription = "Quitar", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = state.waypointQuery,
+                        onValueChange = onWaypointQueryChange,
+                        label = { Text("Añadir punto intermedio (opcional)") },
+                        singleLine = true,
+                        trailingIcon = {
+                            IconButton(onClick = onSearchWaypoint) {
+                                Icon(Icons.Default.AddLocationAlt, contentDescription = "Buscar punto intermedio")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (state.waypointSuggestions.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        state.waypointSuggestions.forEachIndexed { idx, place ->
+                            Text(
+                                text = "+ ${place.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onAddWaypoint(place) }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                            )
+                            if (idx < state.waypointSuggestions.lastIndex) {
                                 HorizontalDivider()
                             }
                         }

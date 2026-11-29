@@ -11,6 +11,7 @@ import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
 import es.jualas.electrolineras.core.domain.model.LiveVehicleState
 import es.jualas.electrolineras.core.domain.model.PowerPreset
+import es.jualas.electrolineras.core.domain.model.RoutePoint
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
@@ -45,6 +46,10 @@ data class ElectrolinerasUiState(
     val destinationQuery: String = "",
     val geocodeSuggestions: List<GeocodePlace> = emptyList(),
     val selectedDestination: GeocodePlace? = null,
+    val waypointQuery: String = "",
+    val waypointSuggestions: List<GeocodePlace> = emptyList(),
+    val waypoints: List<GeocodePlace> = emptyList(),
+    val roundTrip: Boolean = false,
     val routePreference: RoutePreference = RoutePreference.ECO,
     val tripCondition: TripCondition = TripCondition.NORMAL,
     val chargingPlan: ChargingPlan? = null,
@@ -259,6 +264,65 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun updateWaypointQuery(query: String) {
+        _uiState.update { it.copy(waypointQuery = query) }
+    }
+
+    fun searchWaypointPlaces() {
+        val query = _uiState.value.waypointQuery.trim()
+        if (query.length < 2) return
+        viewModelScope.launch {
+            try {
+                val places = repository.geocodePlace(query, limit = 5)
+                _uiState.update { it.copy(waypointSuggestions = places, planError = null) }
+            } catch (err: Exception) {
+                _uiState.update {
+                    it.copy(planError = err.message ?: "No se pudo buscar el punto intermedio")
+                }
+            }
+        }
+    }
+
+    fun addWaypoint(place: GeocodePlace) {
+        _uiState.update { cur ->
+            if (cur.waypoints.size >= 6) {
+                cur.copy(planError = "Máximo 6 puntos intermedios por ruta.", waypointSuggestions = emptyList())
+            } else {
+                cur.copy(
+                    waypoints = cur.waypoints + place,
+                    waypointQuery = "",
+                    waypointSuggestions = emptyList(),
+                    planError = null,
+                )
+            }
+        }
+    }
+
+    fun removeWaypointAt(index: Int) {
+        _uiState.update { cur ->
+            if (index !in cur.waypoints.indices) cur
+            else cur.copy(waypoints = cur.waypoints.toMutableList().apply { removeAt(index) })
+        }
+    }
+
+    fun moveWaypoint(index: Int, delta: Int) {
+        _uiState.update { cur ->
+            val target = index + delta
+            if (index !in cur.waypoints.indices || target !in cur.waypoints.indices) return@update cur
+            val list = cur.waypoints.toMutableList()
+            val item = list.removeAt(index)
+            list.add(target, item)
+            cur.copy(waypoints = list)
+        }
+    }
+
+    fun setRoundTrip(enabled: Boolean, recomputeIfReady: Boolean = false) {
+        _uiState.update { it.copy(roundTrip = enabled) }
+        if (recomputeIfReady && _uiState.value.selectedDestination != null && _uiState.value.location != null) {
+            computeChargingPlan()
+        }
+    }
+
     fun selectRoutePreference(pref: RoutePreference, recomputeIfReady: Boolean = false) {
         _uiState.update { it.copy(routePreference = pref) }
         if (recomputeIfReady && _uiState.value.selectedDestination != null && _uiState.value.location != null) {
@@ -293,18 +357,31 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
             return
         }
         val state = _uiState.value
+        val effectiveWaypoints: List<GeocodePlace> = if (state.roundTrip) {
+            state.waypoints + dest
+        } else {
+            state.waypoints
+        }
+        val effectiveDestLat = if (state.roundTrip) origin.lat else dest.lat
+        val effectiveDestLon = if (state.roundTrip) origin.lon else dest.lon
+
         viewModelScope.launch {
             _uiState.update { it.copy(planLoading = true, planError = null) }
             try {
-                val plan = repository.fetchChargingPlan(
+                val rawPlan = repository.fetchChargingPlan(
                     originLat = origin.lat,
                     originLon = origin.lon,
-                    destinationLat = dest.lat,
-                    destinationLon = dest.lon,
+                    destinationLat = effectiveDestLat,
+                    destinationLon = effectiveDestLon,
                     vehicle = state.currentVehicle,
+                    waypoints = effectiveWaypoints.map { RoutePoint(it.lat, it.lon) },
                     preference = state.routePreference,
                     terrainFactor = state.tripCondition.factor,
                     minKw = state.powerPreset.minKw ?: 100.0,
+                )
+                val plan = rawPlan.copy(
+                    waypoints = effectiveWaypoints,
+                    isRoundTrip = state.roundTrip,
                 )
                 val relMap = plan.plannedStops
                     .mapNotNull { stop -> stop.reliability?.let { stop.station.id to it } }

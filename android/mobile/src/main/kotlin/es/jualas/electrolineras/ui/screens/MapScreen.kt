@@ -155,6 +155,10 @@ fun MapScreen(
             builder.include(LatLng(it.lat, it.lon))
             count++
         }
+        plan.waypoints.forEach {
+            builder.include(LatLng(it.lat, it.lon))
+            count++
+        }
         plan.plannedStops.forEach {
             builder.include(LatLng(it.station.lat, it.station.lon))
             count++
@@ -235,21 +239,38 @@ fun MapScreen(
                     )
                 }
 
-                // 3. Marcadores de Origen, Destino y Paradas planificadas
+                // 3. Marcadores de Origen, Destino, Puntos intermedios y Paradas planificadas
                 plan.origin?.let { orig ->
                     Marker(
                         state = MarkerState(position = LatLng(orig.lat, orig.lon)),
-                        title = "Origen",
+                        title = if (plan.isRoundTrip) "Salida y regreso" else "Origen",
                         icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_GREEN),
                         zIndex = 8f,
                     )
                 }
-                plan.destination?.let { dest ->
+                if (!plan.isRoundTrip) {
+                    plan.destination?.let { dest ->
+                        Marker(
+                            state = MarkerState(position = LatLng(dest.lat, dest.lon)),
+                            title = state.selectedDestination?.label ?: "Destino",
+                            icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ROSE),
+                            zIndex = 8f,
+                        )
+                    }
+                }
+                plan.waypoints.forEachIndexed { idx, wp ->
+                    val isRoundTripTurnaround = plan.isRoundTrip && idx == plan.waypoints.lastIndex
                     Marker(
-                        state = MarkerState(position = LatLng(dest.lat, dest.lon)),
-                        title = state.selectedDestination?.label ?: "Destino",
-                        icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ROSE),
-                        zIndex = 8f,
+                        state = MarkerState(position = LatLng(wp.lat, wp.lon)),
+                        title = if (isRoundTripTurnaround) {
+                            "Destino (ida y vuelta) · ${wp.label}"
+                        } else {
+                            "Paso ${idx + 1} · ${wp.label}"
+                        },
+                        icon = BitmapDescriptorFactory.defaultMarker(
+                            if (isRoundTripTurnaround) BitmapDescriptorFactory.HUE_ROSE else BitmapDescriptorFactory.HUE_CYAN,
+                        ),
+                        zIndex = 9f,
                     )
                 }
                 plan.plannedStops.forEach { stop ->
@@ -370,6 +391,7 @@ fun MapScreen(
             } else {
                 val routeSummary = buildList {
                     add(plan.activePreference.label)
+                    if (plan.isRoundTrip) add("Ida y vuelta")
                     plan.routeDistanceKm?.let { add(String.format(Locale.getDefault(), "%.0f km", it)) }
                     plan.routeDurationMinutes?.let {
                         val h = it.toInt() / 60

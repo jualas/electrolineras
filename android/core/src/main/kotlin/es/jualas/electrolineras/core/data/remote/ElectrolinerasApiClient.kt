@@ -5,6 +5,7 @@ import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
 import es.jualas.electrolineras.core.domain.model.LiveVehicleState
+import es.jualas.electrolineras.core.domain.model.RoutePoint
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
@@ -164,6 +165,7 @@ class ElectrolinerasApiClient(
         destinationLat: Double,
         destinationLon: Double,
         vehicle: VehicleProfile,
+        waypoints: List<RoutePoint>,
         preference: RoutePreference,
         terrainFactor: Double,
         minKw: Double?,
@@ -182,6 +184,10 @@ class ElectrolinerasApiClient(
             .addQueryParameter("route_preference", preference.apiValue)
             .addQueryParameter("include_route", "true")
             .apply {
+                waypoints.forEach { wp ->
+                    addQueryParameter("via_lat", wp.lat.format6())
+                    addQueryParameter("via_lon", wp.lon.format6())
+                }
                 vehicle.presetId?.takeIf { it.isNotBlank() }?.let {
                     addQueryParameter("vehicle_preset_id", it)
                 }

@@ -139,6 +139,8 @@ data class PlannedStop(
 data class ChargingPlan(
     val origin: RoutePoint? = null,
     val destination: RoutePoint? = null,
+    val waypoints: List<GeocodePlace> = emptyList(),
+    val isRoundTrip: Boolean = false,
     val activePreference: RoutePreference = RoutePreference.FASTEST,
     val routeDistanceKm: Double?,
     val routeDurationMinutes: Double?,
