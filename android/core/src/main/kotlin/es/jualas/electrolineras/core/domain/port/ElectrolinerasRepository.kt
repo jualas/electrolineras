@@ -1,14 +1,17 @@
 package es.jualas.electrolineras.core.domain.port
 
+import es.jualas.electrolineras.core.domain.model.CarPairCode
 import es.jualas.electrolineras.core.domain.model.CarTelemetrySnapshot
 import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
 import es.jualas.electrolineras.core.domain.model.LiveVehicleState
+import es.jualas.electrolineras.core.domain.model.RemoteActiveTrip
 import es.jualas.electrolineras.core.domain.model.RoutePoint
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.TripLegStop
 import es.jualas.electrolineras.core.domain.model.VehicleProfile
 
 sealed class DomainError(override val message: String, override val cause: Throwable? = null) :
@@ -82,4 +85,14 @@ interface ElectrolinerasRepository {
         lon: Double,
         snapshot: CarTelemetrySnapshot,
     ): Boolean
+
+    suspend fun pushActiveTrip(title: String, stops: List<TripLegStop>): RemoteActiveTrip
+
+    suspend fun fetchActiveTrip(): RemoteActiveTrip?
+
+    suspend fun clearRemoteActiveTrip()
+
+    suspend fun startCarPairing(): CarPairCode
+
+    suspend fun claimCarPairing(code: String): String
 }

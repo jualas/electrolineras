@@ -52,6 +52,7 @@ fun VehicleScreen(
     onSocChange: (Int) -> Unit,
     onSyncLiveTelemetry: () -> Unit,
     onSaveConnection: (String, String?) -> Unit,
+    onGenerateCarPairCode: () -> Unit,
 ) {
     val profile = state.vehicleProfile
     var nameText by remember(profile.name, profile.presetId) { mutableStateOf(profile.name) }
@@ -342,6 +343,42 @@ fun VehicleScreen(
                             text = "Conexión guardada.",
                             style = MaterialTheme.typography.labelMedium,
                             color = ElectroColors.Available,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onGenerateCarPairCode,
+                        enabled = !state.carPairLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (state.carPairLoading) {
+                                "Generando código…"
+                            } else {
+                                "Vincular coche (código de 6 dígitos)"
+                            },
+                        )
+                    }
+                    state.carPairCode?.let { code ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Código para el coche: $code",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = ElectroColors.Available,
+                        )
+                        Text(
+                            text = "En el Kia PV5 / AAOS abre Electrolineras → pulsa «Ruta» → escribe este código (válido 5 min).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    state.carPairError?.let { err ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ElectroColors.Busy,
                         )
                     }
                 }

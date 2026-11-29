@@ -144,6 +144,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                         vm.requestFocusPlanOnMap()
                         activeTab = MobileTab.MAP
                     },
+                    onSendToCar = vm::sendActiveTripToCar,
                     onClearPlan = vm::clearChargingPlan,
                     onVerifyStation = vm::verifyStation,
                 )
@@ -155,6 +156,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                     onSocChange = vm::updateVehicleSoc,
                     onSyncLiveTelemetry = vm::syncLiveVehicleTelemetry,
                     onSaveConnection = vm::saveConnectionSettings,
+                    onGenerateCarPairCode = vm::generateCarPairCode,
                 )
             }
         }

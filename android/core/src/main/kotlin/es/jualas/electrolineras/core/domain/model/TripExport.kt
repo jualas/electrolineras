@@ -22,6 +22,17 @@ data class TripLegStop(
     val maxPowerKw: Double? = null,
 )
 
+data class RemoteActiveTrip(
+    val title: String,
+    val stops: List<TripLegStop>,
+    val updatedAt: String? = null,
+)
+
+data class CarPairCode(
+    val code: String,
+    val expiresInSeconds: Int,
+)
+
 object TripExport {
     private const val MAX_GOOGLE_MAPS_WAYPOINTS = 9
 

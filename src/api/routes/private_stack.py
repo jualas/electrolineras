@@ -7,12 +7,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from api.agent_trip_chat import chat_action_chips, handle_trip_chat_turn
 from api.agent_trip_guide import build_trip_guide_response
 from api.auth.private_access import (
+    _configured_private_token,
     private_stack_configured,
     private_totp_auth_configured,
     require_private_access,
 )
 from api.config import settings
 from api.dependencies import get_repository
+from api.integrations.active_trip_store import (
+    clear_active_trip,
+    create_car_pair_code,
+    get_active_trip,
+    save_active_trip,
+)
 from api.integrations.cursor_bridge_client import cursor_bridge_configured
 from api.integrations.push_telemetry import push_telemetry_active, store_push_telemetry
 from api.integrations.telemetry_energy import vehicle_energy_from_telemetry
@@ -26,6 +33,9 @@ from api.integrations.vehicle_telemetry import (
 from api.routes.agent_tools import agent_trip_advice
 from api.schemas import (
     MAX_CORRIDOR_KM,
+    ActiveTripPayload,
+    ActiveTripResponse,
+    CarPairStartResponse,
     HomeLocationResult,
     PrivateStackStatusResult,
     RoutePreference,
@@ -399,4 +409,39 @@ def private_trip_chat(body: TripChatRequest) -> TripChatResponse:
         overrides=turn.overrides.as_dict(),
         chips=chat_action_chips(),
     )
+
+
+@router.get("/active-trip")
+def private_get_active_trip() -> ActiveTripResponse:
+    """Devuelve el último viaje enviado desde el móvil para sincronizar con el coche (AAOS)."""
+    raw = get_active_trip()
+    if not raw:
+        return ActiveTripResponse(has_trip=False, trip=None)
+    return ActiveTripResponse(has_trip=True, trip=ActiveTripPayload.model_validate(raw))
+
+
+@router.put("/active-trip")
+def private_put_active_trip(body: ActiveTripPayload) -> ActiveTripResponse:
+    """Guarda un viaje planificado en el móvil para abrirlo en la app nativa del coche."""
+    stored = save_active_trip(body.model_dump(exclude={"updated_at"}))
+    return ActiveTripResponse(has_trip=True, trip=ActiveTripPayload.model_validate(stored))
+
+
+@router.delete("/active-trip")
+def private_delete_active_trip() -> ActiveTripResponse:
+    """Borra el viaje activo sincronizado con el coche."""
+    clear_active_trip()
+    return ActiveTripResponse(has_trip=False, trip=None)
+
+
+@router.post("/car-pair/start")
+def private_car_pair_start() -> CarPairStartResponse:
+    """Genera un código temporal de 6 dígitos (5 min, 1 solo uso) para vincular la app AAOS del coche."""
+    if not _configured_private_token():
+        raise HTTPException(
+            status_code=503,
+            detail="PRIVATE_API_TOKEN no está configurado en el servidor",
+        )
+    code, ttl = create_car_pair_code(ttl_seconds=300)
+    return CarPairStartResponse(code=code, expires_in_seconds=ttl)
 

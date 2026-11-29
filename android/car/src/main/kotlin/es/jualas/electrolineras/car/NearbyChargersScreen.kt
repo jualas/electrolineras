@@ -80,6 +80,7 @@ class NearbyChargersScreen(
             },
         )
         loadNearby()
+        syncRemoteTripInBackground()
     }
 
     override fun onGetTemplate(): Template {
@@ -130,31 +131,64 @@ class NearbyChargersScreen(
                 Action.Builder()
                     .setTitle("Mi viaje")
                     .setOnClickListener {
-                        screenManager.push(TripStopsScreen(carContext, settings, repository))
+                        screenManager.push(
+                            TripStopsScreen(
+                                carContext = carContext,
+                                settings = settings,
+                                repository = repository,
+                                telemetryManager = telemetryManager,
+                                originLocationProvider = { lastLocation ?: resolveBestLocation() },
+                            ),
+                        )
                     }
-                    .build(),
-            )
-            builder.addAction(
-                Action.Builder()
-                    .setTitle("Potencia")
-                    .setOnClickListener { openPowerFilter() }
                     .build(),
             )
         } else {
             builder.addAction(
                 Action.Builder()
-                    .setTitle("Potencia")
-                    .setOnClickListener { openPowerFilter() }
-                    .build(),
-            )
-            builder.addAction(
-                Action.Builder()
-                    .setTitle("Actualizar")
-                    .setOnClickListener { loadNearby() }
+                    .setTitle("Ruta")
+                    .setOnClickListener {
+                        screenManager.push(
+                            PlanRouteCarScreen(
+                                carContext = carContext,
+                                settings = settings,
+                                repository = repository,
+                                telemetryManager = telemetryManager,
+                                originLocationProvider = { lastLocation ?: resolveBestLocation() },
+                            ),
+                        )
+                    }
                     .build(),
             )
         }
+        builder.addAction(
+            Action.Builder()
+                .setTitle("Potencia")
+                .setOnClickListener { openPowerFilter() }
+                .build(),
+        )
         return builder.build()
+    }
+
+    private fun syncRemoteTripInBackground() {
+        if (settings.privateToken.isNullOrBlank()) return
+        scope.launch {
+            try {
+                val remote = withContext(Dispatchers.IO) {
+                    repository.fetchActiveTrip()
+                }
+                if (remote != null && remote.stops.isNotEmpty()) {
+                    val prevTitle = settings.activeTripTitle()
+                    val prevStops = settings.loadActiveTripStops()
+                    settings.saveActiveTrip(remote.title, remote.stops)
+                    if (prevTitle != remote.title || prevStops.size != remote.stops.size) {
+                        invalidate()
+                    }
+                }
+            } catch (_: Exception) {
+                // Sincronización silenciosa en segundo plano
+            }
+        }
     }
 
     private fun openPowerFilter() {

@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from api.auth.credentials import find_user_secret
 from api.auth.private_access import (
+    _configured_private_token,
     private_totp_auth_configured,
     session_authenticated,
     session_username,
@@ -12,7 +13,13 @@ from api.auth.private_access import (
 from api.auth.session import SESSION_COOKIE_NAME, create_session_value
 from api.auth.totp import verify_totp_code
 from api.config import settings
-from api.schemas import AuthConfigResponse, AuthSessionResponse
+from api.integrations.active_trip_store import claim_car_pair_code
+from api.schemas import (
+    AuthConfigResponse,
+    AuthSessionResponse,
+    CarPairClaimRequest,
+    CarPairClaimResponse,
+)
 from api.security.cookies import session_cookie_secure
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -86,3 +93,16 @@ def auth_logout(request: Request, response: Response) -> LoginResponse:
         samesite="lax",
     )
     return LoginResponse()
+
+
+@router.post("/car-pair/claim")
+def auth_car_pair_claim(body: CarPairClaimRequest) -> CarPairClaimResponse:
+    """Canjea un código temporal de 6 dígitos en la app AAOS del coche por el token privado."""
+    if not settings.private_stack_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+    expected_token = _configured_private_token()
+    if not expected_token:
+        raise HTTPException(status_code=503, detail="Token privado no configurado")
+    if not claim_car_pair_code(body.code):
+        raise HTTPException(status_code=401, detail="Código incorrecto o caducado")
+    return CarPairClaimResponse(token=expected_token)

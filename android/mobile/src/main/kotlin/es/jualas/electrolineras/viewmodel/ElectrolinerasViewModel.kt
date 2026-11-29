@@ -64,6 +64,11 @@ data class ElectrolinerasUiState(
     val liveTelemetryError: String? = null,
     val apiBaseUrl: String = BuildConfig.DEFAULT_API_BASE_URL,
     val hasPrivateToken: Boolean = false,
+    val sendToCarLoading: Boolean = false,
+    val sendToCarNotice: String? = null,
+    val carPairCode: String? = null,
+    val carPairLoading: Boolean = false,
+    val carPairError: String? = null,
 ) {
     val currentVehicle: VehicleProfile
         get() = vehicleProfile
@@ -415,6 +420,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                         planFocusNonce = it.planFocusNonce + 1,
                         planLoading = false,
                         planError = null,
+                        sendToCarNotice = null,
                         reliabilities = it.reliabilities + relMap,
                     )
                 }
@@ -507,6 +513,74 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                 apiBaseUrl = settings.apiBaseUrl,
                 hasPrivateToken = !settings.privateToken.isNullOrBlank(),
             )
+        }
+    }
+
+    fun sendActiveTripToCar() {
+        val stops = settings.loadActiveTripStops()
+        if (stops.isEmpty()) {
+            _uiState.update { it.copy(sendToCarNotice = "Calcula primero una ruta para enviarla al coche.") }
+            return
+        }
+        if (!_uiState.value.hasPrivateToken) {
+            _uiState.update {
+                it.copy(
+                    sendToCarNotice = "Configura tu token privado en la pestaña Vehículo para enviar viajes al coche.",
+                )
+            }
+            return
+        }
+        val title = settings.activeTripTitle()
+        viewModelScope.launch {
+            _uiState.update { it.copy(sendToCarLoading = true, sendToCarNotice = null) }
+            try {
+                repository.pushActiveTrip(title, stops)
+                _uiState.update {
+                    it.copy(
+                        sendToCarLoading = false,
+                        sendToCarNotice = "Viaje enviado al coche ✓ Aparecerá en «Mi viaje» en tu Kia PV5 / AAOS.",
+                    )
+                }
+            } catch (err: Exception) {
+                _uiState.update {
+                    it.copy(
+                        sendToCarLoading = false,
+                        sendToCarNotice = err.message ?: "No se pudo enviar el viaje al coche.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateCarPairCode() {
+        if (!_uiState.value.hasPrivateToken) {
+            _uiState.update {
+                it.copy(
+                    carPairError = "Guarda primero tu token privado arriba para generar el código de vinculación.",
+                    carPairCode = null,
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(carPairLoading = true, carPairError = null, carPairCode = null) }
+            try {
+                val res = repository.startCarPairing()
+                _uiState.update {
+                    it.copy(
+                        carPairLoading = false,
+                        carPairCode = res.code,
+                        carPairError = null,
+                    )
+                }
+            } catch (err: Exception) {
+                _uiState.update {
+                    it.copy(
+                        carPairLoading = false,
+                        carPairError = err.message ?: "No se pudo generar el código de vinculación.",
+                    )
+                }
+            }
         }
     }
 }

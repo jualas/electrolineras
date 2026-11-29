@@ -1,5 +1,6 @@
 package es.jualas.electrolineras.core.data.remote
 
+import es.jualas.electrolineras.core.domain.model.CarPairCode
 import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.Connector
 import es.jualas.electrolineras.core.domain.model.CorridorStop
@@ -9,6 +10,7 @@ import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
 import es.jualas.electrolineras.core.domain.model.LiveVehicleState
 import es.jualas.electrolineras.core.domain.model.PlannedStop
 import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
+import es.jualas.electrolineras.core.domain.model.RemoteActiveTrip
 import es.jualas.electrolineras.core.domain.model.RoutePoint
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.RouteVariantSummary
@@ -147,9 +149,12 @@ object JsonParsers {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val title = obj.optNullableString("title") ?: continue
-                    val kindName = obj.optString("kind", TripStopKind.WAYPOINT.name)
-                    val kind = TripStopKind.entries.firstOrNull { it.name == kindName }
-                        ?: TripStopKind.WAYPOINT
+                    val kindName = obj.optString("kind", TripStopKind.WAYPOINT.name).uppercase()
+                    val kind = when (kindName) {
+                        "CHARGING", "CHARGER" -> TripStopKind.CHARGER
+                        "DESTINATION" -> TripStopKind.DESTINATION
+                        else -> TripStopKind.WAYPOINT
+                    }
                     add(
                         TripLegStop(
                             title = title,
@@ -166,6 +171,49 @@ object JsonParsers {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    fun parseRemoteActiveTrip(rawJson: String): RemoteActiveTrip? {
+        return try {
+            val root = JSONObject(rawJson)
+            if (!root.optBoolean("has_trip", false)) return null
+            val tripObj = root.optJSONObject("trip") ?: return null
+            val title = tripObj.optNullableString("title") ?: "Mi viaje"
+            val stopsArr = tripObj.optJSONArray("stops") ?: JSONArray()
+            val stops = parseTripStops(stopsArr.toString())
+            if (stops.isEmpty()) return null
+            RemoteActiveTrip(
+                title = title,
+                stops = stops,
+                updatedAt = tripObj.optNullableString("updated_at"),
+            )
+        } catch (exc: Exception) {
+            throw DomainError.Parse("Error interpretando viaje sincronizado", exc)
+        }
+    }
+
+    fun parseCarPairStart(rawJson: String): CarPairCode = try {
+        val root = JSONObject(rawJson)
+        val code = root.optNullableString("code")
+            ?: throw DomainError.Parse("Código de vinculación ausente")
+        CarPairCode(
+            code = code,
+            expiresInSeconds = root.optInt("expires_in_seconds", 300),
+        )
+    } catch (exc: DomainError) {
+        throw exc
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando código de vinculación", exc)
+    }
+
+    fun parseCarPairClaim(rawJson: String): String = try {
+        val root = JSONObject(rawJson)
+        root.optNullableString("token")
+            ?: throw DomainError.Parse("Token no recibido tras vincular el coche")
+    } catch (exc: DomainError) {
+        throw exc
+    } catch (exc: Exception) {
+        throw DomainError.Parse("Error interpretando respuesta de vinculación", exc)
     }
 
     fun parseGeocodePlaces(rawJson: String): List<GeocodePlace> = try {

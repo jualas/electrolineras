@@ -495,6 +495,39 @@ class GooglePlacesAreaResponse(BaseModel):
     results: list[GooglePlacesChargerItem]
 
 
+class ActiveTripStopSchema(BaseModel):
+    kind: Literal["CHARGING", "WAYPOINT", "DESTINATION"]
+    title: str = Field(min_length=1, max_length=120)
+    subtitle: str | None = Field(default=None, max_length=180)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    station_id: str | None = Field(default=None, max_length=120)
+
+
+class ActiveTripPayload(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    stops: list[ActiveTripStopSchema] = Field(min_length=1, max_length=25)
+    updated_at: str | None = None
+
+
+class ActiveTripResponse(BaseModel):
+    has_trip: bool
+    trip: ActiveTripPayload | None = None
+
+
+class CarPairStartResponse(BaseModel):
+    code: str
+    expires_in_seconds: int
+
+
+class CarPairClaimRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=12, description="Código de 6 dígitos generado desde el móvil")
+
+
+class CarPairClaimResponse(BaseModel):
+    token: str
+
+
 DEFAULT_NEARBY_LIMIT = 50
 MAX_NEARBY_LIMIT = 200
 

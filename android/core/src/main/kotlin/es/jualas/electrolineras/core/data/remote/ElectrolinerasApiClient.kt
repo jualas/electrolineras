@@ -1,14 +1,18 @@
 package es.jualas.electrolineras.core.data.remote
 
+import es.jualas.electrolineras.core.domain.model.CarPairCode
 import es.jualas.electrolineras.core.domain.model.CarTelemetrySnapshot
 import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
 import es.jualas.electrolineras.core.domain.model.LiveVehicleState
+import es.jualas.electrolineras.core.domain.model.RemoteActiveTrip
 import es.jualas.electrolineras.core.domain.model.RoutePoint
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.TripLegStop
+import es.jualas.electrolineras.core.domain.model.TripStopKind
 import es.jualas.electrolineras.core.domain.model.VehicleProfile
 import es.jualas.electrolineras.core.domain.port.BoundingBox
 import es.jualas.electrolineras.core.domain.port.DomainError
@@ -20,6 +24,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.Locale
@@ -258,6 +263,92 @@ class ElectrolinerasApiClient(
             } catch (_: IOException) {
                 false
             }
+        }
+    }
+
+    override suspend fun pushActiveTrip(title: String, stops: List<TripLegStop>): RemoteActiveTrip {
+        val stopsArr = JSONArray()
+        stops.take(25).forEach { stop ->
+            val apiKind = when (stop.kind) {
+                TripStopKind.CHARGER -> "CHARGING"
+                TripStopKind.WAYPOINT -> "WAYPOINT"
+                TripStopKind.DESTINATION -> "DESTINATION"
+            }
+            stopsArr.put(
+                JSONObject().apply {
+                    put("kind", apiKind)
+                    put("title", stop.title.take(120))
+                    stop.subtitle?.takeIf { it.isNotBlank() }?.let { put("subtitle", it.take(180)) }
+                    put("lat", stop.lat)
+                    put("lon", stop.lon)
+                    stop.stationId?.takeIf { it.isNotBlank() }?.let { put("station_id", it.take(120)) }
+                },
+            )
+        }
+        val payload = JSONObject().apply {
+            put("title", title.trim().ifEmpty { "Mi viaje" }.take(120))
+            put("stops", stopsArr)
+        }
+        val raw = executeJsonRequest("PUT", "/api/v1/private/active-trip", payload.toString(), includeAuth = true)
+        return JsonParsers.parseRemoteActiveTrip(raw)
+            ?: throw DomainError.Parse("Respuesta vacía al guardar viaje en el servidor")
+    }
+
+    override suspend fun fetchActiveTrip(): RemoteActiveTrip? {
+        val raw = executeGet(baseUrl("/api/v1/private/active-trip").toString())
+        return JsonParsers.parseRemoteActiveTrip(raw)
+    }
+
+    override suspend fun clearRemoteActiveTrip() {
+        executeJsonRequest("DELETE", "/api/v1/private/active-trip", bodyJson = null, includeAuth = true)
+    }
+
+    override suspend fun startCarPairing(): CarPairCode {
+        val raw = executeJsonRequest("POST", "/api/v1/private/car-pair/start", bodyJson = "{}", includeAuth = true)
+        return JsonParsers.parseCarPairStart(raw)
+    }
+
+    override suspend fun claimCarPairing(code: String): String {
+        val payload = JSONObject().apply { put("code", code.trim()) }
+        val raw = executeJsonRequest("POST", "/api/v1/auth/car-pair/claim", payload.toString(), includeAuth = false)
+        return JsonParsers.parseCarPairClaim(raw)
+    }
+
+    private suspend fun executeJsonRequest(
+        method: String,
+        path: String,
+        bodyJson: String?,
+        includeAuth: Boolean,
+    ): String = withContext(Dispatchers.IO) {
+        val builder = Request.Builder()
+            .url(baseUrl(path))
+            .header("Accept", "application/json")
+        if (includeAuth) {
+            privateTokenProvider()?.trim()?.takeIf { it.isNotEmpty() }?.let { token ->
+                builder.header("X-Private-Token", token)
+            }
+        }
+        when (method) {
+            "POST" -> builder.post((bodyJson ?: "{}").toRequestBody(JSON_MEDIA_TYPE))
+            "PUT" -> builder.put((bodyJson ?: "{}").toRequestBody(JSON_MEDIA_TYPE))
+            "DELETE" -> builder.delete()
+            else -> builder.get()
+        }
+        try {
+            client.newCall(builder.build()).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw DomainError.Api(
+                        response.code,
+                        "El servidor respondió con error HTTP ${response.code}",
+                    )
+                }
+                body
+            }
+        } catch (err: DomainError) {
+            throw err
+        } catch (exc: IOException) {
+            throw DomainError.Network("Sin conexión con el servidor de Electrolineras", exc)
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SyncAlt
@@ -79,6 +80,7 @@ fun PlanScreen(
     onSocChange: (Int) -> Unit,
     onComputePlan: () -> Unit,
     onViewRouteOnMap: () -> Unit,
+    onSendToCar: () -> Unit,
     onClearPlan: () -> Unit,
     onVerifyStation: (String) -> Unit,
 ) {
@@ -439,11 +441,24 @@ fun PlanScreen(
                                 Spacer(Modifier.size(6.dp))
                                 Text("Abrir ruta completa en Google Maps")
                             }
-                            Text(
-                                text = "También sincronizada en «Mi viaje» dentro de Android Auto / Kia PV5.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Spacer(Modifier.height(6.dp))
+                            Button(
+                                onClick = onSendToCar,
+                                enabled = !state.sendToCarLoading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Default.DirectionsCar, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text(if (state.sendToCarLoading) "Enviando al coche…" else "Enviar al coche (Kia PV5 / AAOS)")
+                            }
+                            state.sendToCarNotice?.let { notice ->
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = notice,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (notice.contains("✓")) ElectroColors.Available else ElectroColors.Busy,
+                                )
+                            }
                         }
                         plan.warnings.forEach { w ->
                             Spacer(Modifier.height(4.dp))
