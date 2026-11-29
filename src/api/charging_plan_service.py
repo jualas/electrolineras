@@ -273,8 +273,7 @@ def _build_corridor_route_computation(
     planning_matches = corridor_ranking.planning
     matches = corridor_ranking.display
 
-    origin_projection = polyline.project_point(origin_lat, origin_lon)
-    origin_position_km = origin_projection.route_position_m / 1000.0
+    origin_position_km = polyline.origin_position_m(origin_lat, origin_lon) / 1000.0
     destination_distance_km = polyline.length_m / 1000.0
 
     origin_search_radius_m = max(emergency_radius_km, charging_reach_km, range_km) * 1000.0

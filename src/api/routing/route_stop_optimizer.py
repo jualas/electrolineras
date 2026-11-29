@@ -91,8 +91,7 @@ def _reduce_corridor_candidates(
         bins.setdefault(bin_id, []).append(match)
 
     selected: list[_RouteCandidate] = []
-    seen_ids: set[str] = set()
-    for bin_matches in bins.values():
+    for bin_id, bin_matches in bins.items():
         ranked = sorted(
             bin_matches,
             key=lambda m: (
@@ -101,10 +100,11 @@ def _reduce_corridor_candidates(
                 -m.station.max_power_kw,
             ),
         )
-        for match in ranked[:_MAX_CANDIDATES_PER_BIN]:
-            if match.station.id in seen_ids:
+        seen_in_bin: set[str] = set()
+        for match in ranked:
+            if match.station.id in seen_in_bin:
                 continue
-            seen_ids.add(match.station.id)
+            seen_in_bin.add(match.station.id)
             selected.append(
                 _RouteCandidate(
                     match=match,
@@ -114,7 +114,7 @@ def _reduce_corridor_candidates(
                     wrong_side=match.wrong_side,
                 )
             )
-            if len(selected) >= _MAX_CANDIDATES:
+            if len(seen_in_bin) >= _MAX_CANDIDATES_PER_BIN or len(selected) >= _MAX_CANDIDATES:
                 break
         if len(selected) >= _MAX_CANDIDATES:
             break
@@ -305,8 +305,8 @@ def optimize_planned_route_stops(
         current_route_km=origin_position_km,
         profile=profile,
     )
-    comfort_first_ids = {m.station.id for m in comfort_matches}
-    if comfort_first_ids and len(comfort_first_ids) < len(reachable_first):
+    comfort_first_keys = {(m.station.id, round(m.route_position_m, 1)) for m in comfort_matches}
+    if comfort_first_keys and len(comfort_first_keys) < len(reachable_first):
         early_first_stop_warning = True
 
     n = len(candidates)
@@ -343,7 +343,7 @@ def optimize_planned_route_stops(
     for j, cand in enumerate(candidates):
         if cand.route_km > reach_end + 1e-6:
             continue
-        if comfort_first_ids and cand.match.station.id not in comfort_first_ids:
+        if comfort_first_keys and (cand.match.station.id, round(cand.match.route_position_m, 1)) not in comfort_first_keys:
             continue
         leg = _drive_and_arrival(
             profile,

@@ -109,6 +109,21 @@ class RoutePolyline:
     def project_point(self, lat: float, lon: float) -> RouteProjection:
         return _CorridorRouteIndex(self).project_point(lat, lon)
 
+    def origin_position_m(self, origin_lat: float, origin_lon: float) -> float:
+        """Posición del origen sobre la ruta (m).
+
+        En rutas de ida y vuelta (inicio y fin cercanos), evita proyectar el origen
+        sobre el último segmento de regreso (que haría parecer distancia restante = 0).
+        """
+        start_lon, start_lat = self.coordinates[0]
+        end_lon, end_lat = self.coordinates[-1]
+        dist_to_start = haversine_m(origin_lat, origin_lon, start_lat, start_lon)
+        if dist_to_start <= 500.0:
+            return 0.0
+        if haversine_m(start_lat, start_lon, end_lat, end_lon) <= 2000.0:
+            return 0.0
+        return self.project_point(origin_lat, origin_lon).route_position_m
+
     def segment_bearing_deg(self, segment_index: int) -> float:
         lon_a, lat_a = self.coordinates[segment_index]
         lon_b, lat_b = self.coordinates[segment_index + 1]
@@ -187,6 +202,58 @@ class _CorridorRouteIndex:
             route_lon=best_lon,
         )
 
+    def project_point_occurrences(
+        self,
+        lat: float,
+        lon: float,
+        *,
+        max_distance_m: float,
+        min_separation_m: float = 25_000.0,
+    ) -> list[RouteProjection]:
+        """Devuelve la mejor proyección por cada pasada independiente dentro de `max_distance_m`.
+
+        En rutas normales devuelve 0 o 1 proyección; en rutas de ida y vuelta sobre la misma
+        carretera devuelve tanto la pasada de ida como la de regreso.
+        """
+        hits: list[RouteProjection] = []
+        for bound in self._bounds:
+            bbox_distance = _point_to_bbox_min_distance_m(
+                lat,
+                lon,
+                bound.south,
+                bound.west,
+                bound.north,
+                bound.east,
+            )
+            if bbox_distance > max_distance_m:
+                continue
+
+            index = bound.index
+            length_m = self.route._segment_lengths_m[index]
+            lon_a, lat_a = self.route.coordinates[index]
+            lon_b, lat_b = self.route.coordinates[index + 1]
+            fraction, proj_lat, proj_lon = _project_on_segment(lat_a, lon_a, lat_b, lon_b, lat, lon)
+            distance_m = haversine_m(lat, lon, proj_lat, proj_lon)
+            if distance_m > max_distance_m:
+                continue
+
+            position_m = self.route._cumulative_m[index] + fraction * length_m
+            proj = RouteProjection(
+                distance_m=distance_m,
+                route_position_m=position_m,
+                segment_index=index,
+                segment_fraction=fraction,
+                route_lat=proj_lat,
+                route_lon=proj_lon,
+            )
+            if hits and abs(position_m - hits[-1].route_position_m) < min_separation_m:
+                if distance_m < hits[-1].distance_m:
+                    hits[-1] = proj
+            else:
+                hits.append(proj)
+
+        return hits
+
 
 def _point_to_bbox_min_distance_m(
     lat: float,
@@ -251,45 +318,46 @@ def _collect_corridor_matches(
     route_index: _CorridorRouteIndex | None = None,
 ) -> list[CorridorMatch]:
     index = route_index or _CorridorRouteIndex.from_route(route)
-    origin_projection = index.project_point(origin_lat, origin_lon)
-    origin_position_m = origin_projection.route_position_m
+    origin_position_m = route.origin_position_m(origin_lat, origin_lon)
     matches: list[CorridorMatch] = []
 
     for station in stations:
-        projection = index.project_point(station.location.lat, station.location.lon)
-        behind_route = projection.route_position_m < origin_position_m - behind_margin_m
-        if behind_route:
-            continue
-
-        if projection.distance_m > corridor_m:
-            continue
-
-        segment_bearing = index.route.segment_bearing_deg(projection.segment_index)
-        to_station_bearing = _bearing_deg(
-            projection.route_lat,
-            projection.route_lon,
+        projections = index.project_point_occurrences(
             station.location.lat,
             station.location.lon,
+            max_distance_m=corridor_m,
         )
-        wrong_side = _angle_diff_deg(segment_bearing, to_station_bearing) > 90.0
+        for projection in projections:
+            behind_route = projection.route_position_m < origin_position_m - behind_margin_m
+            if behind_route:
+                continue
 
-        effective_deviation_m = projection.distance_m
-        if wrong_side:
-            effective_deviation_m += wrong_side_penalty_m
-
-        speed_mps = average_speed_mps if average_speed_mps > 0 else 22.0
-        extra_minutes = (effective_deviation_m * 2 / speed_mps) / 60.0
-
-        matches.append(
-            CorridorMatch(
-                station=station,
-                deviation_m=effective_deviation_m,
-                route_position_m=projection.route_position_m,
-                extra_minutes=extra_minutes,
-                behind_route=False,
-                wrong_side=wrong_side,
+            segment_bearing = index.route.segment_bearing_deg(projection.segment_index)
+            to_station_bearing = _bearing_deg(
+                projection.route_lat,
+                projection.route_lon,
+                station.location.lat,
+                station.location.lon,
             )
-        )
+            wrong_side = _angle_diff_deg(segment_bearing, to_station_bearing) > 90.0
+
+            effective_deviation_m = projection.distance_m
+            if wrong_side:
+                effective_deviation_m += wrong_side_penalty_m
+
+            speed_mps = average_speed_mps if average_speed_mps > 0 else 22.0
+            extra_minutes = (effective_deviation_m * 2 / speed_mps) / 60.0
+
+            matches.append(
+                CorridorMatch(
+                    station=station,
+                    deviation_m=effective_deviation_m,
+                    route_position_m=projection.route_position_m,
+                    extra_minutes=extra_minutes,
+                    behind_route=False,
+                    wrong_side=wrong_side,
+                )
+            )
 
     return matches
 
