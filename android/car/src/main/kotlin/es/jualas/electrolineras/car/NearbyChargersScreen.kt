@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Looper
 import android.text.SpannableString
 import android.text.Spanned
 import androidx.car.app.CarContext
@@ -57,6 +59,7 @@ class NearbyChargersScreen(
     private var lastLocation: Location? = null
     private var stations: List<Station> = emptyList()
     private var telemetry: CarTelemetrySnapshot = telemetryManager.snapshot
+    private var activeLocationListener: LocationListener? = null
 
     init {
         telemetryManager.setListener { snap ->
@@ -66,6 +69,7 @@ class NearbyChargersScreen(
         lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onDestroy(owner: LifecycleOwner) {
+                    stopLocationUpdates()
                     telemetryManager.setListener(null)
                     scope.cancel()
                 }
@@ -222,13 +226,21 @@ class NearbyChargersScreen(
 
         val loc = resolveBestLocation()
         if (loc == null) {
+            requestFreshLocation()
             loading = false
-            errorMessage = "Esperando señal GPS. Pulsa Actualizar en unos segundos."
+            errorMessage = "Esperando señal GPS. Cargará automáticamente al fijar posición."
             invalidate()
             return
         }
+        fetchStationsForLocation(loc)
+    }
+
+    private fun fetchStationsForLocation(loc: Location) {
         lastLocation = loc
         telemetryManager.updateLocation(loc.latitude, loc.longitude)
+        loading = true
+        errorMessage = null
+        invalidate()
 
         scope.launch {
             try {
@@ -252,6 +264,39 @@ class NearbyChargersScreen(
                 loading = false
                 invalidate()
             }
+        }
+    }
+
+    private fun requestFreshLocation() {
+        val lm = carContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        stopLocationUpdates()
+        val listener = LocationListener { freshLoc ->
+            stopLocationUpdates()
+            fetchStationsForLocation(freshLoc)
+        }
+        activeLocationListener = listener
+        try {
+            val providers = lm.getProviders(true).ifEmpty { listOf(LocationManager.GPS_PROVIDER) }
+            for (provider in providers) {
+                try {
+                    lm.requestLocationUpdates(provider, 1_000L, 0f, listener, Looper.getMainLooper())
+                } catch (_: Exception) {
+                    // Proveedor no soportado en este host
+                }
+            }
+        } catch (_: SecurityException) {
+            stopLocationUpdates()
+        }
+    }
+
+    private fun stopLocationUpdates() {
+        val listener = activeLocationListener ?: return
+        activeLocationListener = null
+        val lm = carContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        try {
+            lm.removeUpdates(listener)
+        } catch (_: Exception) {
+            // Ignorar al liberar
         }
     }
 
