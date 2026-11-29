@@ -18,6 +18,7 @@ from api.schemas import (
     ChargingPlanStopResult,
     ChargingPlanStrategyResult,
     DestinationStayAdviceResult,
+    PlannedStopAlternativeResult,
     RouteEndpoint,
     RoutePreference,
     VehicleEnergyInput,
@@ -84,6 +85,7 @@ def charging_plan_to_response(built: ChargingPlanBuildResult) -> ChargingPlanRes
         preferred_operators=built.preferred_operators,
         max_price_eur_kwh=built.max_price_eur_kwh,
         stop_reliabilities=built.stop_reliabilities,
+        stop_alternatives=built.stop_alternatives,
     )
 
 
@@ -124,6 +126,7 @@ def _to_response(
     preferred_operators: tuple[str, ...] = (),
     max_price_eur_kwh: float | None = None,
     stop_reliabilities: dict[str, StationReliabilityReport] | None = None,
+    stop_alternatives: dict[str, list[tuple]] | None = None,
 ) -> ChargingPlanResponse:
     vehicle_input = VehicleEnergyInput(
         soc_percent=vehicle.soc_percent,
@@ -209,7 +212,18 @@ def _to_response(
                         reliability_report_to_schema(stop_reliabilities[stop.station.id])
                         if stop_reliabilities and stop.station.id in stop_reliabilities
                         else None
-                    )
+                    ),
+                    "alternatives": [
+                        PlannedStopAlternativeResult(
+                            station=alt_station,
+                            distance_from_stop_km=alt_km,
+                        )
+                        for alt_station, alt_km in (
+                            stop_alternatives.get(stop.station.id, [])
+                            if stop_alternatives
+                            else []
+                        )
+                    ],
                 }
             )
             for stop in computation.planned_stops

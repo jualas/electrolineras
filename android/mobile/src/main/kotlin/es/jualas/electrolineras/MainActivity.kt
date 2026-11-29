@@ -145,6 +145,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                         activeTab = MobileTab.MAP
                     },
                     onSendToCar = vm::sendActiveTripToCar,
+                    onReplacePlannedStop = vm::replacePlannedStop,
                     onClearPlan = vm::clearChargingPlan,
                     onVerifyStation = vm::verifyStation,
                 )

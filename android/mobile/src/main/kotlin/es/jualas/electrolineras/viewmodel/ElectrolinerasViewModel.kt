@@ -15,6 +15,7 @@ import es.jualas.electrolineras.core.domain.model.RoutePoint
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.StopAlternative
 import es.jualas.electrolineras.core.domain.model.TripCondition
 import es.jualas.electrolineras.core.domain.model.TripExport
 import es.jualas.electrolineras.core.domain.model.VehicleProfile
@@ -362,7 +363,42 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
 
     fun clearChargingPlan() {
         settings.clearActiveTrip()
-        _uiState.update { it.copy(chargingPlan = null, planError = null) }
+        _uiState.update { it.copy(chargingPlan = null, planError = null, sendToCarNotice = null) }
+    }
+
+    fun replacePlannedStop(stopOrder: Int, alternative: StopAlternative) {
+        val currentPlan = _uiState.value.chargingPlan ?: return
+        val destLabel = _uiState.value.selectedDestination?.label
+        val updatedStops = currentPlan.plannedStops.map { stop ->
+            if (stop.order != stopOrder) {
+                stop
+            } else {
+                val previousAsAlt = StopAlternative(
+                    station = stop.station,
+                    distanceFromStopKm = alternative.distanceFromStopKm,
+                )
+                val remainingAlts = stop.alternatives.filterNot { it.station.id == alternative.station.id }
+                stop.copy(
+                    station = alternative.station,
+                    reliability = null,
+                    alternatives = listOf(previousAsAlt) + remainingAlts,
+                )
+            }
+        }
+        val updatedPlan = currentPlan.copy(plannedStops = updatedStops)
+        val orderedTripStops = TripExport.buildOrderedTripStops(updatedPlan, destLabel)
+        val tripTitle = if (updatedPlan.isRoundTrip) {
+            "Ida y vuelta · ${destLabel ?: "Destino"}"
+        } else {
+            "Viaje a ${destLabel ?: "Destino"}"
+        }
+        settings.saveActiveTrip(tripTitle, orderedTripStops)
+        _uiState.update {
+            it.copy(
+                chargingPlan = updatedPlan,
+                sendToCarNotice = null,
+            )
+        }
     }
 
     fun requestFocusPlanOnMap() {

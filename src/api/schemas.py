@@ -173,6 +173,11 @@ class ChargingPlanStopResult(BaseModel):
     classification: ChargingClassification
 
 
+class PlannedStopAlternativeResult(BaseModel):
+    station: Station
+    distance_from_stop_km: float
+
+
 class PlannedRouteStopResult(BaseModel):
     order: int
     station: Station
@@ -194,6 +199,7 @@ class PlannedRouteStopResult(BaseModel):
     estimated_charge_cost_eur: float | None = None
     operator: str | None = None
     reliability: StationReliabilityResponse | None = None
+    alternatives: list[PlannedStopAlternativeResult] = Field(default_factory=list)
 
 
 class RouteTripSummaryResult(BaseModel):

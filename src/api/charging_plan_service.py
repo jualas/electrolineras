@@ -34,6 +34,7 @@ from api.routing.provider import (
 )
 from api.routing.station_reliability import (
     StationReliabilityReport,
+    find_planned_stop_alternatives,
     inspect_station_reliability,
 )
 from api.schemas import DestinationStayAdviceResult
@@ -79,6 +80,7 @@ class ChargingPlanBuildResult:
     route_eco_distance_km: float | None = None
     route_eco_duration_minutes: float | None = None
     stop_reliabilities: dict[str, StationReliabilityReport] | None = None
+    stop_alternatives: dict[str, list[tuple[Station, float]]] | None = None
 
 
 def charging_preferences_from_inputs(
@@ -670,6 +672,7 @@ def build_charging_plan(
 
     extra_warnings = [*power_fallback_warnings, *(osrm_warnings or [])]
     stop_reliabilities: dict[str, StationReliabilityReport] = {}
+    stop_alternatives: dict[str, list[tuple[Station, float]]] = {}
     for planned in computation.planned_stops:
         report = inspect_station_reliability(
             repo,
@@ -677,6 +680,14 @@ def build_charging_plan(
             verify_google=False,
         )
         stop_reliabilities[planned.station.id] = report
+        stop_alternatives[planned.station.id] = find_planned_stop_alternatives(
+            repo,
+            planned.station,
+            radius_km=30.0,
+            preferred_min_kw=100.0,
+            fallback_min_kw=50.0,
+            limit=2,
+        )
         stop_name = planned.station.site_name or planned.station.operator or planned.station.id
         if report.level == "low":
             extra_warnings.append(f"Parada {planned.order} ({stop_name}): {report.summary}")
@@ -758,4 +769,5 @@ def build_charging_plan(
         preferred_operators=charging_preferences.preferred_operators,
         max_price_eur_kwh=charging_preferences.max_price_eur_kwh,
         stop_reliabilities=stop_reliabilities or None,
+        stop_alternatives=stop_alternatives or None,
     )

@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ import es.jualas.electrolineras.core.domain.model.PlannedStop
 import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
 import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.StopAlternative
 import es.jualas.electrolineras.core.domain.model.TripCondition
 import es.jualas.electrolineras.core.domain.model.TripExport
 import es.jualas.electrolineras.platform.ExternalActions
@@ -81,6 +83,7 @@ fun PlanScreen(
     onComputePlan: () -> Unit,
     onViewRouteOnMap: () -> Unit,
     onSendToCar: () -> Unit,
+    onReplacePlannedStop: (Int, StopAlternative) -> Unit,
     onClearPlan: () -> Unit,
     onVerifyStation: (String) -> Unit,
 ) {
@@ -477,7 +480,10 @@ fun PlanScreen(
                     stop = stop,
                     reliability = state.reliabilities[stop.station.id] ?: stop.reliability,
                     verifying = stop.station.id in state.verifyingStationIds,
+                    excludeCommercialHours = state.excludeCommercialHours,
                     onVerify = { onVerifyStation(stop.station.id) },
+                    onUseAlternative = { alt -> onReplacePlannedStop(stop.order, alt) },
+                    onAvoidCommercialHours = { onToggleExcludeCommercialHours(true, true) },
                 )
             }
         }
@@ -489,7 +495,10 @@ private fun PlannedStopCard(
     stop: PlannedStop,
     reliability: StationReliability?,
     verifying: Boolean,
+    excludeCommercialHours: Boolean,
     onVerify: () -> Unit,
+    onUseAlternative: (StopAlternative) -> Unit,
+    onAvoidCommercialHours: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -526,6 +535,20 @@ private fun PlannedStopCard(
             )
             Spacer(Modifier.height(8.dp))
             OperationalStatusRow(station = stop.station)
+            stop.station.accessWarning?.let { warning ->
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "⚠ $warning",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ElectroColors.Busy,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (!excludeCommercialHours && (stop.station.isSupermarket || stop.station.restrictedHours)) {
+                    TextButton(onClick = onAvoidCommercialHours) {
+                        Text("Recalcular ruta evitando horario comercial")
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
             ReliabilityBox(
                 reliability = reliability,
@@ -539,6 +562,57 @@ private fun PlannedStopCard(
                 label = stop.station.name,
                 isLowReliability = reliability?.level == ReliabilityLevel.LOW,
             )
+            if (stop.alternatives.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (stop.station.isSupermarket || stop.station.restrictedHours) {
+                        "Plan B cercano si está cerrado o inaccesible:"
+                    } else {
+                        "Alternativas cercanas (Plan B):"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(6.dp))
+                stop.alternatives.forEach { alt ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = String.format(
+                                    Locale.getDefault(),
+                                    "%s · %.0f kW",
+                                    alt.station.name,
+                                    alt.station.maxPowerKw,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            val altTag = alt.station.environmentBadge() ?: "Acceso sin horario comercial"
+                            Text(
+                                text = String.format(
+                                    Locale.getDefault(),
+                                    "A %.1f km · %s",
+                                    alt.distanceFromStopKm,
+                                    altTag,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(onClick = { onUseAlternative(alt) }) {
+                            Text("Usar esta")
+                        }
+                    }
+                }
+            }
         }
     }
 }

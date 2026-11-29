@@ -115,9 +115,78 @@ def _find_backup_stations(
     if not alternatives:
         return 0, None, None
 
-    alternatives.sort(key=lambda item: item[0])
-    nearest_km, nearest_station = alternatives[0]
+    # Priorizar como Plan B una estación sin horario comercial ni parking cerrado si hay alguna cerca.
+    unrestricted = [
+        item for item in alternatives if not item[1].restricted_hours and not item[1].is_indoor_parking
+    ]
+    pool = unrestricted if unrestricted else alternatives
+    pool.sort(key=lambda item: item[0])
+    nearest_km, nearest_station = pool[0]
     return len(alternatives), round(nearest_km, 1), _station_label(nearest_station)
+
+
+def find_planned_stop_alternatives(
+    repo: StationRepository,
+    station: Station,
+    *,
+    radius_km: float = 30.0,
+    preferred_min_kw: float = 100.0,
+    fallback_min_kw: float = 50.0,
+    limit: int = 2,
+) -> list[tuple[Station, float]]:
+    """Devuelve hasta `limit` alternativas independientes cercanas para una parada planificada,
+    priorizando estaciones sin horario comercial ni parking cerrado y alta potencia."""
+    lat = station.location.lat
+    lon = station.location.lon
+    radius_m = max(1000.0, radius_km * 1000.0)
+    lat_pad = radius_m / 111_320.0
+    cos_lat = max(0.1, abs(math.cos(math.radians(lat))))
+    lon_pad = radius_m / (111_320.0 * cos_lat)
+
+    candidates = repo.search(
+        west=lon - lon_pad,
+        south=lat - lat_pad,
+        east=lon + lon_pad,
+        north=lat + lat_pad,
+        min_kw=fallback_min_kw,
+        limit=2000,
+        offset=0,
+    )
+
+    scored: list[tuple[tuple[int, int, float], Station, float]] = []
+    for cand in candidates:
+        if cand.id == station.id:
+            continue
+        if (cand.dynamic_status or "").upper() in _REVE_BROKEN_STATUSES:
+            continue
+        dist_m = haversine_m(lat, lon, cand.location.lat, cand.location.lon)
+        if not (300.0 <= dist_m <= radius_m):
+            continue
+        dist_km = round(dist_m / 1000.0, 1)
+        has_access_restriction = 1 if (cand.restricted_hours or cand.is_supermarket or cand.is_indoor_parking) else 0
+        power_rank = (
+            0
+            if cand.max_power_kw >= 150.0
+            else 1
+            if cand.max_power_kw >= preferred_min_kw
+            else 2
+        )
+        scored.append(((has_access_restriction, power_rank, dist_km), cand, dist_km))
+
+    scored.sort(key=lambda item: item[0])
+
+    picked: list[tuple[Station, float]] = []
+    for _, cand, dist_km in scored:
+        # Evitar devolver dos postes del mismo recinto como dos alternativas distintas
+        if any(
+            haversine_m(cand.location.lat, cand.location.lon, prev.location.lat, prev.location.lon) < 300.0
+            for prev, _ in picked
+        ):
+            continue
+        picked.append((cand, dist_km))
+        if len(picked) >= limit:
+            break
+    return picked
 
 
 def evaluate_station_reliability(

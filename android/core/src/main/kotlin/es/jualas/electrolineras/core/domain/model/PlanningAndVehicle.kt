@@ -129,6 +129,11 @@ data class CorridorStop(
     val classification: String,
 )
 
+data class StopAlternative(
+    val station: Station,
+    val distanceFromStopKm: Double,
+)
+
 data class PlannedStop(
     val order: Int,
     val station: Station,
@@ -138,6 +143,7 @@ data class PlannedStop(
     val chargeMinutes: Double,
     val classification: String,
     val reliability: StationReliability?,
+    val alternatives: List<StopAlternative> = emptyList(),
 )
 
 data class ChargingPlan(

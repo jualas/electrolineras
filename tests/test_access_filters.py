@@ -155,3 +155,51 @@ def test_destination_stay_segments_surface_vs_parking_slow_chargers() -> None:
     assert advice.bands.ac_slow_surface == 0
     assert advice.bands.ac_slow_parking == 1
     assert any("en superficie" in w for w in advice.warnings)
+
+
+def test_planned_stop_alternatives_prioritize_unrestricted_over_supermarket() -> None:
+    from api.routing.station_reliability import find_planned_stop_alternatives
+
+    consum = Station(
+        id="consum-1",
+        source="es-nap-dgt",
+        country="ES",
+        site_name="Consum Benaguasil",
+        location=StationLocation(lat=39.59, lon=-0.58, address="Av. Principal"),
+        connectors=[Connector(connector_type="CCS2", power_kw=100.0)],
+        max_power_kw=100.0,
+        access="public",
+        raw_ref="consum-1",
+    )
+    lidl_close = Station(
+        id="lidl-close",
+        source="es-nap-dgt",
+        country="ES",
+        site_name="Lidl Cercano",
+        location=StationLocation(lat=39.60, lon=-0.58, address="Polígono"),
+        connectors=[Connector(connector_type="CCS2", power_kw=150.0)],
+        max_power_kw=150.0,
+        access="public",
+        raw_ref="lidl-close",
+    )
+    highway_24h = Station(
+        id="zunder-24h",
+        source="es-nap-dgt",
+        country="ES",
+        site_name="Zunder Autovía A7",
+        location=StationLocation(lat=39.63, lon=-0.58, address="Autovía A-7"),
+        connectors=[Connector(connector_type="CCS2", power_kw=180.0)],
+        max_power_kw=180.0,
+        access="public",
+        opening_hours="24/7",
+        raw_ref="zunder-24h",
+    )
+
+    class _FakeRepo:
+        def search(self, **_kwargs):
+            return [consum, lidl_close, highway_24h]
+
+    alts = find_planned_stop_alternatives(_FakeRepo(), consum, radius_km=30.0, limit=2)
+    assert len(alts) == 2
+    assert alts[0][0].id == "zunder-24h"
+    assert alts[1][0].id == "lidl-close"

@@ -16,6 +16,7 @@ import es.jualas.electrolineras.core.domain.model.RoutePreference
 import es.jualas.electrolineras.core.domain.model.RouteVariantSummary
 import es.jualas.electrolineras.core.domain.model.Station
 import es.jualas.electrolineras.core.domain.model.StationReliability
+import es.jualas.electrolineras.core.domain.model.StopAlternative
 import es.jualas.electrolineras.core.domain.model.TripLegStop
 import es.jualas.electrolineras.core.domain.model.TripStopKind
 import es.jualas.electrolineras.core.domain.port.DomainError
@@ -244,6 +245,20 @@ object JsonParsers {
                 val stationObj = item.optJSONObject("station") ?: continue
                 val station = parseStationObject(stationObj, distanceKm = null) ?: continue
                 val relObj = item.optJSONObject("reliability")
+                val altsArr = item.optJSONArray("alternatives") ?: JSONArray()
+                val alternatives = buildList {
+                    for (j in 0 until altsArr.length()) {
+                        val altItem = altsArr.optJSONObject(j) ?: continue
+                        val altStationObj = altItem.optJSONObject("station") ?: continue
+                        val altStation = parseStationObject(altStationObj, distanceKm = null) ?: continue
+                        add(
+                            StopAlternative(
+                                station = altStation,
+                                distanceFromStopKm = altItem.optDouble("distance_from_stop_km", 0.0),
+                            ),
+                        )
+                    }
+                }
                 add(
                     PlannedStop(
                         order = item.optInt("order", i + 1),
@@ -254,6 +269,7 @@ object JsonParsers {
                         chargeMinutes = item.optDouble("charge_minutes", 0.0),
                         classification = item.optString("classification", "safe"),
                         reliability = relObj?.let(::parseReliabilityObject),
+                        alternatives = alternatives,
                     ),
                 )
             }
