@@ -365,6 +365,7 @@ def _enrich_with_destination_stay(
     countries: list[str] | None,
     computation,
     projected_soc_at_arrival_pct: float | None,
+    fast_backup_radius_km: float = 50.0,
 ) -> tuple[object, DestinationStayAdviceResult]:
     from api.agent_narration import destination_stay_to_schema
 
@@ -377,12 +378,23 @@ def _enrich_with_destination_stay(
         countries=countries,
         search_radius_m=destination_radius_km * 1000.0,
     )
+    fast_backup_ranked = rank_stations_near_point(
+        repo,
+        lat=dest_lat,
+        lon=dest_lon,
+        min_kw=50.0,
+        max_kw=None,
+        countries=countries,
+        search_radius_m=fast_backup_radius_km * 1000.0,
+    )
     advice = analyze_destination_stay(
         dest_ranked,
         profile=vehicle,
         radius_km=destination_radius_km,
         local_mobility_km=local_mobility_km,
         projected_soc_at_arrival_pct=projected_soc_at_arrival_pct,
+        fast_backup_candidates=fast_backup_ranked,
+        fast_backup_radius_km=fast_backup_radius_km,
     )
     enriched = type(computation)(
         range_km=computation.range_km,
@@ -574,13 +586,48 @@ def build_charging_plan(
     range_km = estimate_range_km(vehicle)
     charging_reach_km = estimate_charging_reach_km(vehicle)
 
+    # Si el destino (viaje solo ida) solo tiene carga lenta (≤22 kW) y hay Plan B rápido en 50 km,
+    # aseguramos margen al llegar suficiente para alcanzar ese Plan B si el cargador lento falla.
+    is_round_trip_dest = geodesic_path_km(origin_lat, origin_lon, dest_lat, dest_lon) < 1.0
+    planning_vehicle = vehicle
+    if not is_round_trip_dest and vehicle.min_destination_soc_pct <= 15.0:
+        pre_dest_ranked = rank_stations_near_point(
+            repo,
+            lat=dest_lat,
+            lon=dest_lon,
+            min_kw=None,
+            max_kw=None,
+            countries=countries,
+            search_radius_m=destination_radius_km * 1000.0,
+        )
+        if pre_dest_ranked:
+            pre_backup_ranked = rank_stations_near_point(
+                repo,
+                lat=dest_lat,
+                lon=dest_lon,
+                min_kw=50.0,
+                max_kw=None,
+                countries=countries,
+                search_radius_m=50_000.0,
+            )
+            pre_advice = analyze_destination_stay(
+                pre_dest_ranked,
+                profile=vehicle,
+                radius_km=destination_radius_km,
+                local_mobility_km=local_mobility_km,
+                fast_backup_candidates=pre_backup_ranked,
+            )
+            if pre_advice.infrastructure_level == "ac_slow" and pre_advice.fast_backup_min_soc_pct is not None:
+                safe_arrival = min(40.0, max(vehicle.min_destination_soc_pct, pre_advice.fast_backup_min_soc_pct))
+                planning_vehicle = replace(vehicle, min_destination_soc_pct=safe_arrival)
+
     computation, candidates_count = _build_corridor_route_computation(
         repo,
         polyline=polyline,
         osrm_route=osrm_route,
         origin_lat=origin_lat,
         origin_lon=origin_lon,
-        vehicle=vehicle,
+        vehicle=planning_vehicle,
         planning_min_kw=planning_min_kw,
         max_kw=max_kw,
         countries=countries,
@@ -603,7 +650,7 @@ def build_charging_plan(
         min_kw,
         preferred_min_kw=planning_min_kw,
     )
-    if fallback_steps and route_plan_needs_power_fallback(computation, vehicle):
+    if fallback_steps and route_plan_needs_power_fallback(computation, planning_vehicle):
         initial_kw = int(round(planning_min_kw or TRIP_PREFERRED_MIN_KW))
         power_fallback_warnings.append(
             f"No hay suficientes cargadores ≥{initial_kw} kW en el corredor para cerrar el viaje."
@@ -616,7 +663,7 @@ def build_charging_plan(
                 osrm_route=osrm_route,
                 origin_lat=origin_lat,
                 origin_lon=origin_lon,
-                vehicle=vehicle,
+                vehicle=planning_vehicle,
                 planning_min_kw=step_kw,
                 max_kw=max_kw,
                 countries=countries,
@@ -633,18 +680,18 @@ def build_charging_plan(
                 exclude_commercial_hours=exclude_commercial_hours,
                 exclude_parking=exclude_parking,
             )
-            if _route_plan_viability_score(fallback_computation, vehicle) > _route_plan_viability_score(
+            if _route_plan_viability_score(fallback_computation, planning_vehicle) > _route_plan_viability_score(
                 computation,
-                vehicle,
+                planning_vehicle,
             ):
                 computation = fallback_computation
                 candidates_count = fallback_candidates
                 improved_kw = step_kw
-                if not route_plan_needs_power_fallback(computation, vehicle):
+                if not route_plan_needs_power_fallback(computation, planning_vehicle):
                     break
 
         if improved_kw is not None:
-            if route_plan_needs_power_fallback(computation, vehicle):
+            if route_plan_needs_power_fallback(computation, planning_vehicle):
                 power_fallback_warnings.append(
                     f"Alternativa de emergencia con DC ≥{int(improved_kw)} kW tampoco completa el destino; "
                     "valora parar antes, subir SOC de salida o ampliar el corredor."
@@ -662,12 +709,16 @@ def build_charging_plan(
         repo,
         dest_lat=dest_lat,
         dest_lon=dest_lon,
-        vehicle=vehicle,
+        vehicle=planning_vehicle,
         destination_radius_km=destination_radius_km,
         local_mobility_km=local_mobility_km,
         countries=countries,
         computation=computation,
-        projected_soc_at_arrival_pct=computation.soc_at_destination_pct,
+        projected_soc_at_arrival_pct=(
+            computation.projected_soc_at_destination_with_plan
+            if computation.projected_soc_at_destination_with_plan is not None
+            else computation.soc_at_destination_pct
+        ),
     )
 
     extra_warnings = [*power_fallback_warnings, *(osrm_warnings or [])]

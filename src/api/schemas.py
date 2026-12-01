@@ -242,6 +242,8 @@ class DestinationChargerOption(BaseModel):
     lat: float
     lon: float
     power_band: str
+    dynamic_status: str | None = None
+    dynamic_updated_at: datetime | None = None
     access_class: str | None = None
     is_indoor_parking: bool = False
     is_supermarket: bool = False
@@ -262,6 +264,9 @@ class DestinationStayAdviceResult(BaseModel):
     summary: str
     warnings: list[str] = Field(default_factory=list)
     nearest_chargers: list[DestinationChargerOption] = Field(default_factory=list)
+    fast_backup_radius_km: float = 50.0
+    fast_backup_min_soc_pct: float | None = None
+    fast_backup_charger: DestinationChargerOption | None = None
 
 
 class ChargingPlanResponse(BaseModel):

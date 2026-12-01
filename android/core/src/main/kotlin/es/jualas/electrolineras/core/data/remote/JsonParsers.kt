@@ -4,6 +4,8 @@ import es.jualas.electrolineras.core.domain.model.CarPairCode
 import es.jualas.electrolineras.core.domain.model.ChargingPlan
 import es.jualas.electrolineras.core.domain.model.Connector
 import es.jualas.electrolineras.core.domain.model.CorridorStop
+import es.jualas.electrolineras.core.domain.model.DestinationChargerInfo
+import es.jualas.electrolineras.core.domain.model.DestinationStaySummary
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.GoogleExtraCharger
 import es.jualas.electrolineras.core.domain.model.GooglePlacesAreaResult
@@ -353,9 +355,62 @@ object JsonParsers {
             plannedStops = plannedStops,
             corridorStops = corridorStops,
             warnings = warnings,
+            destinationStay = parseDestinationStay(root.optJSONObject("destination_stay")),
         )
     } catch (exc: Exception) {
         throw DomainError.Parse("Error interpretando plan de recarga", exc)
+    }
+
+    private fun parseDestinationStay(obj: JSONObject?): DestinationStaySummary? {
+        if (obj == null) return null
+        val bands = obj.optJSONObject("bands")
+        val nearestArr = obj.optJSONArray("nearest_chargers") ?: JSONArray()
+        val nearest = buildList {
+            for (i in 0 until nearestArr.length()) {
+                val item = nearestArr.optJSONObject(i) ?: continue
+                parseDestinationChargerInfo(item)?.let(::add)
+            }
+        }
+        val warnArr = obj.optJSONArray("warnings") ?: JSONArray()
+        val warns = buildList {
+            for (i in 0 until warnArr.length()) {
+                val text = warnArr.optString(i, "").trim()
+                if (text.isNotEmpty()) add(text)
+            }
+        }
+        return DestinationStaySummary(
+            infrastructureLevel = obj.optString("infrastructure_level", "unknown"),
+            recommendedSocPct = obj.optDouble("recommended_soc_at_arrival_pct", 20.0),
+            summary = obj.optNullableString("summary") ?: "",
+            chargeTimeHint = obj.optNullableString("charge_time_hint") ?: "",
+            acSlowTotal = bands?.optInt("ac_slow", 0) ?: 0,
+            acSlowSurface = bands?.optInt("ac_slow_surface", 0) ?: 0,
+            nearestChargers = nearest,
+            fastBackupRadiusKm = obj.optDouble("fast_backup_radius_km", 50.0),
+            fastBackupMinSocPct = obj.optNullableDouble("fast_backup_min_soc_pct"),
+            fastBackupCharger = parseDestinationChargerInfo(obj.optJSONObject("fast_backup_charger")),
+            warnings = warns,
+        )
+    }
+
+    private fun parseDestinationChargerInfo(obj: JSONObject?): DestinationChargerInfo? {
+        if (obj == null) return null
+        val id = obj.optNullableString("station_id") ?: return null
+        return DestinationChargerInfo(
+            stationId = id,
+            label = obj.optNullableString("label") ?: id,
+            operator = obj.optNullableString("operator"),
+            maxPowerKw = obj.optDouble("max_power_kw", 0.0),
+            distanceKm = obj.optDouble("distance_km", 0.0),
+            lat = obj.optDouble("lat", 0.0),
+            lon = obj.optDouble("lon", 0.0),
+            powerBand = obj.optString("power_band", "ac_slow"),
+            dynamicStatusRaw = obj.optNullableString("dynamic_status"),
+            dynamicUpdatedAtIso = obj.optNullableString("dynamic_updated_at"),
+            isIndoorParking = obj.optBoolean("is_indoor_parking", false),
+            isSupermarket = obj.optBoolean("is_supermarket", false),
+            accessWarning = obj.optNullableString("access_warning"),
+        )
     }
 
     private fun addVariantIfPresent(

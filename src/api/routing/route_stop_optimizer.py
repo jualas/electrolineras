@@ -326,7 +326,9 @@ def optimize_planned_route_stops(
             cand.deviation_km,
             bonus_min=PREFERRED_ON_ROUTE_TIME_BONUS_MIN,
         )
-        cost = drive_min + charge_min - bonus
+        # Tiempo fijo realista por parada (salir de vía, aparcar, enchufar/autenticar y volver a salir)
+        # para evitar partir un viaje en 2 micro-paradas cuando 1 parada en hub rápido es más ágil.
+        cost = drive_min + charge_min + 8.0 - bonus
         # Preferencia suave por autonomía: penaliza 1.ª parada muy temprana (poco uso de batería).
         if (
             is_first_hop

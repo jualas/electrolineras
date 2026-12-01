@@ -8,6 +8,7 @@ from api.routing.charging_plan import (
     clamp_display_soc_pct,
     effective_consumption_wh_per_km,
 )
+from api.routing.station_status import is_station_inactive
 from models.station import Station
 from models.station_access import inspect_station_access
 
@@ -46,6 +47,9 @@ class DestinationStayAdvice:
     charge_time_hint: str
     summary: str
     warnings: list[str]
+    fast_backup_radius_km: float = 50.0
+    fast_backup_min_soc_pct: float | None = None
+    fast_backup_station: tuple[Station, float] | None = None
 
 
 def classify_power_band(max_kw: float) -> str:
@@ -86,6 +90,28 @@ def _band_counts(stations: list[Station]) -> DestinationChargingBands:
     )
 
 
+def _pick_fast_backup_station(
+    candidates: list[tuple[Station, float]] | None,
+    *,
+    max_radius_km: float,
+) -> tuple[Station, float] | None:
+    if not candidates:
+        return None
+    eligible: list[tuple[tuple[int, int, float], Station, float]] = []
+    for station, dist_km in candidates:
+        if dist_km > max_radius_km or station.max_power_kw < 50.0 or is_station_inactive(station):
+            continue
+        access_penalty = 1 if (station.restricted_hours or station.is_supermarket or station.is_indoor_parking) else 0
+        # Priorizar sin horario comercial y distancia razonable (con leve preferencia por ≥150 kW si está a distancia similar)
+        power_bonus_km = -8.0 if station.max_power_kw >= 150.0 else 0.0
+        eligible.append(((access_penalty, 0 if station.max_power_kw >= 100.0 else 1, dist_km + power_bonus_km), station, dist_km))
+    if not eligible:
+        return None
+    eligible.sort(key=lambda item: item[0])
+    _, best_station, best_km = eligible[0]
+    return best_station, round(best_km, 1)
+
+
 def analyze_destination_stay(
     stations_with_distance: list[tuple[Station, float]],
     *,
@@ -93,11 +119,16 @@ def analyze_destination_stay(
     radius_km: float,
     local_mobility_km: float = 40.0,
     projected_soc_at_arrival_pct: float | None = None,
+    fast_backup_candidates: list[tuple[Station, float]] | None = None,
+    fast_backup_radius_km: float = 50.0,
 ) -> DestinationStayAdvice:
-    stations = [station for station, _ in stations_with_distance]
+    active_stations_with_distance = [
+        (station, dist) for station, dist in stations_with_distance if not is_station_inactive(station)
+    ]
+    stations = [station for station, _ in active_stations_with_distance]
     bands = _band_counts(stations)
-    if stations_with_distance:
-        nearest_km = min(distance_km for _, distance_km in stations_with_distance)
+    if active_stations_with_distance:
+        nearest_km = min(distance_km for _, distance_km in active_stations_with_distance)
         bands = DestinationChargingBands(
             ac_slow=bands.ac_slow,
             ac_slow_surface=bands.ac_slow_surface,
@@ -116,14 +147,27 @@ def analyze_destination_stay(
         local_energy_kwh = local_mobility_km * consumption_kwh_per_km
         local_soc_needed = (local_energy_kwh / profile.usable_capacity_kwh) * 100.0
 
+    fast_backup = _pick_fast_backup_station(
+        fast_backup_candidates,
+        max_radius_km=fast_backup_radius_km,
+    )
+    fast_backup_min_soc: float | None = None
+    if fast_backup is not None and profile.usable_capacity_kwh > 0:
+        # Factor 1.25 sobre línea recta para estimar distancia real por carretera + reserva de seguridad
+        road_to_backup_km = fast_backup[1] * 1.25
+        backup_soc = (road_to_backup_km * consumption_kwh_per_km / profile.usable_capacity_kwh) * 100.0
+        fast_backup_min_soc = min(90.0, round(profile.reserve_soc_percent + backup_soc + 5.0, 1))
+
     minimum_soc = profile.reserve_soc_percent + local_soc_needed
+    if fast_backup_min_soc is not None and bands.best_max_kw < 50.0:
+        minimum_soc = max(minimum_soc, fast_backup_min_soc)
     warnings: list[str] = []
 
     if bands.total == 0:
         infrastructure_level = "none"
         recommended_soc = min(85.0, max(minimum_soc + 25.0, 50.0))
         charge_time_hint = (
-            "Sin cargadores públicos en el radio analizado: llega con mucha batería "
+            "Sin cargadores públicos activos en el radio analizado: llega con mucha batería "
             "o planifica una parada de carga antes del último tramo."
         )
         warnings.append("No hay cargadores detectados cerca del destino en el radio analizado.")
@@ -140,13 +184,28 @@ def analyze_destination_stay(
     elif bands.best_max_kw > 22:
         infrastructure_level = "ac_fast"
         recommended_soc = max(minimum_soc, 40.0)
-        charge_time_hint = "Solo AC rápido (22–43 kW): la recarga local puede llevar varias horas."
+        charge_time_hint = "Solo AC rápido (22–43 kW): útil durante la visita; verifica que esté operativo."
     else:
         infrastructure_level = "ac_slow"
-        recommended_soc = max(minimum_soc, 50.0)
-        charge_time_hint = (
-            "Infraestructura lenta (≤22 kW): prioriza llegar con más SOC o carga en ruta antes del destino."
-        )
+        if fast_backup is not None and fast_backup_min_soc is not None:
+            recommended_soc = max(fast_backup_min_soc, min(minimum_soc, 45.0))
+            backup_st, backup_km = fast_backup
+            backup_name = backup_st.site_name or backup_st.operator or backup_st.id
+            charge_time_hint = (
+                f"Carga lenta (≤22 kW) útil durante la visita (verifica que esté activa). "
+                f"Plan B rápido a {backup_km:.1f} km ({backup_name}, {backup_st.max_power_kw:.0f} kW): "
+                f"llega con ≥{fast_backup_min_soc:.0f} % para alcanzarlo si el lento falla."
+            )
+        else:
+            recommended_soc = max(minimum_soc, 50.0)
+            charge_time_hint = (
+                "Infraestructura lenta (≤22 kW) sin rápido en 50 km: verifica que el poste funcione "
+                "y llega con margen alto (≥50 %)."
+            )
+            if fast_backup_candidates is not None:
+                warnings.append(
+                    f"Sin cargador rápido (≥50 kW) de respaldo en {fast_backup_radius_km:.0f} km alrededor del destino."
+                )
 
     recommended_soc = min(95.0, round(recommended_soc, 1))
     minimum_soc = min(95.0, round(minimum_soc, 1))
@@ -202,6 +261,9 @@ def analyze_destination_stay(
         charge_time_hint=charge_time_hint,
         summary=" · ".join(summary_parts),
         warnings=warnings,
+        fast_backup_radius_km=fast_backup_radius_km,
+        fast_backup_min_soc_pct=fast_backup_min_soc,
+        fast_backup_station=fast_backup,
     )
 
 

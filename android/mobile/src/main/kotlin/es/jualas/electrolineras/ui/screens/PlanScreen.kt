@@ -46,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import es.jualas.electrolineras.core.domain.model.DestinationChargerInfo
+import es.jualas.electrolineras.core.domain.model.DestinationStaySummary
 import es.jualas.electrolineras.core.domain.model.GeocodePlace
 import es.jualas.electrolineras.core.domain.model.PlannedStop
 import es.jualas.electrolineras.core.domain.model.ReliabilityLevel
@@ -486,7 +488,174 @@ fun PlanScreen(
                     onAvoidCommercialHours = { onToggleExcludeCommercialHours(true, true) },
                 )
             }
+
+            val destStay = plan.destinationStay
+            if (destStay != null && !plan.isRoundTrip) {
+                item(key = "destination_stay_card") {
+                    DestinationStayCard(
+                        stay = destStay,
+                        reliabilities = state.reliabilities,
+                        verifyingIds = state.verifyingStationIds,
+                        onVerify = onVerifyStation,
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun DestinationStayCard(
+    stay: DestinationStaySummary,
+    reliabilities: Map<String, StationReliability>,
+    verifyingIds: Set<String>,
+    onVerify: (String) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Carga en destino (visita / fin de semana)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (stay.summary.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stay.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (stay.chargeTimeHint.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stay.chargeTimeHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (stay.nearestChargers.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Cargador en el destino (útil durante la visita):",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(6.dp))
+                stay.nearestChargers.take(2).forEach { ch ->
+                    DestinationChargerRow(
+                        charger = ch,
+                        reliability = reliabilities[ch.stationId],
+                        verifying = ch.stationId in verifyingIds,
+                        onVerify = { onVerify(ch.stationId) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+            val backup = stay.fastBackupCharger
+            if (backup != null) {
+                Text(
+                    text = String.format(
+                        Locale.getDefault(),
+                        "Plan B rápido para volver/continuar (<%.0f km):",
+                        stay.fastBackupRadiusKm,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                stay.fastBackupMinSocPct?.let { minSoc ->
+                    Text(
+                        text = String.format(
+                            Locale.getDefault(),
+                            "Si el cargador de destino falla o está ocupado, con ≥%.0f %% al llegar alcanzas este rápido con reserva.",
+                            minSoc,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                DestinationChargerRow(
+                    charger = backup,
+                    reliability = reliabilities[backup.stationId],
+                    verifying = backup.stationId in verifyingIds,
+                    onVerify = { onVerify(backup.stationId) },
+                )
+            } else {
+                Text(
+                    text = String.format(
+                        Locale.getDefault(),
+                        "⚠ Sin cargador rápido (≥50 kW) de respaldo en %.0f km alrededor del destino. Llega con margen alto (≥%.0f %%).",
+                        stay.fastBackupRadiusKm,
+                        stay.recommendedSocPct,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ElectroColors.Busy,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DestinationChargerRow(
+    charger: DestinationChargerInfo,
+    reliability: StationReliability?,
+    verifying: Boolean,
+    onVerify: () -> Unit,
+) {
+    val st = charger.toStation()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = charger.label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = String.format(Locale.getDefault(), "%.0f kW · %.1f km", charger.maxPowerKw, charger.distanceKm),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        charger.operator?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        OperationalStatusRow(station = st)
+        Spacer(Modifier.height(6.dp))
+        ReliabilityBox(
+            reliability = reliability,
+            verifying = verifying,
+            onVerify = onVerify,
+        )
+        Spacer(Modifier.height(6.dp))
+        StationNavButtons(
+            lat = charger.lat,
+            lon = charger.lon,
+            label = charger.label,
+            isLowReliability = reliability?.level == ReliabilityLevel.LOW,
+        )
     }
 }
 

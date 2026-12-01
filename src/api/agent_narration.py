@@ -64,30 +64,40 @@ def station_display_label(station: Station) -> str:
     return f"{operator} · {station.id}"
 
 
+def _station_to_destination_option(station: Station, distance_km: float) -> DestinationChargerOption:
+    return DestinationChargerOption(
+        station_id=station.id,
+        label=station_display_label(station),
+        operator=station.operator,
+        max_power_kw=station.max_power_kw,
+        distance_km=round(distance_km, 2),
+        lat=station.location.lat,
+        lon=station.location.lon,
+        power_band=classify_power_band(station.max_power_kw),
+        dynamic_status=station.dynamic_status,
+        dynamic_updated_at=station.dynamic_updated_at,
+        access_class=station.access_class,
+        is_indoor_parking=station.is_indoor_parking,
+        is_supermarket=station.is_supermarket,
+        access_warning=station.access_warning,
+    )
+
+
 def nearest_destination_chargers_from_ranked(
     ranked: list[tuple[Station, float]],
     *,
     limit: int = 5,
 ) -> list[DestinationChargerOption]:
-    options: list[DestinationChargerOption] = []
-    for station, distance_km in ranked[:limit]:
-        options.append(
-            DestinationChargerOption(
-                station_id=station.id,
-                label=station_display_label(station),
-                operator=station.operator,
-                max_power_kw=station.max_power_kw,
-                distance_km=round(distance_km, 2),
-                lat=station.location.lat,
-                lon=station.location.lon,
-                power_band=classify_power_band(station.max_power_kw),
-                access_class=station.access_class,
-                is_indoor_parking=station.is_indoor_parking,
-                is_supermarket=station.is_supermarket,
-                access_warning=station.access_warning,
-            )
-        )
-    return options
+    # Priorizar cargadores activos en superficie para uso en destino
+    ordered = sorted(
+        ranked,
+        key=lambda item: (
+            1 if (item[0].dynamic_status or "").upper() in {"OUTOFORDER", "INOPERATIVE", "REMOVED", "OUTOFSERVICE"} else 0,
+            1 if item[0].is_indoor_parking else 0,
+            item[1],
+        ),
+    )
+    return [_station_to_destination_option(station, distance_km) for station, distance_km in ordered[:limit]]
 
 
 def build_agent_narration(
@@ -236,4 +246,11 @@ def destination_stay_to_schema(
         summary=advice.summary,
         warnings=advice.warnings,
         nearest_chargers=nearest_chargers,
+        fast_backup_radius_km=advice.fast_backup_radius_km,
+        fast_backup_min_soc_pct=advice.fast_backup_min_soc_pct,
+        fast_backup_charger=(
+            _station_to_destination_option(advice.fast_backup_station[0], advice.fast_backup_station[1])
+            if advice.fast_backup_station is not None
+            else None
+        ),
     )

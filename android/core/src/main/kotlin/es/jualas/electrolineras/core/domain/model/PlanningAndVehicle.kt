@@ -146,6 +146,52 @@ data class PlannedStop(
     val alternatives: List<StopAlternative> = emptyList(),
 )
 
+data class DestinationChargerInfo(
+    val stationId: String,
+    val label: String,
+    val operator: String?,
+    val maxPowerKw: Double,
+    val distanceKm: Double,
+    val lat: Double,
+    val lon: Double,
+    val powerBand: String,
+    val dynamicStatusRaw: String? = null,
+    val dynamicUpdatedAtIso: String? = null,
+    val isIndoorParking: Boolean = false,
+    val isSupermarket: Boolean = false,
+    val accessWarning: String? = null,
+) {
+    fun toStation(): Station = Station(
+        id = stationId,
+        name = label,
+        operator = operator,
+        address = null,
+        lat = lat,
+        lon = lon,
+        maxPowerKw = maxPowerKw,
+        dynamicStatusRaw = dynamicStatusRaw,
+        dynamicUpdatedAtIso = dynamicUpdatedAtIso,
+        distanceKm = distanceKm,
+        isIndoorParking = isIndoorParking,
+        isSupermarket = isSupermarket,
+        accessWarning = accessWarning,
+    )
+}
+
+data class DestinationStaySummary(
+    val infrastructureLevel: String,
+    val recommendedSocPct: Double,
+    val summary: String,
+    val chargeTimeHint: String,
+    val acSlowTotal: Int,
+    val acSlowSurface: Int,
+    val nearestChargers: List<DestinationChargerInfo> = emptyList(),
+    val fastBackupRadiusKm: Double = 50.0,
+    val fastBackupMinSocPct: Double? = null,
+    val fastBackupCharger: DestinationChargerInfo? = null,
+    val warnings: List<String> = emptyList(),
+)
+
 data class ChargingPlan(
     val origin: RoutePoint? = null,
     val destination: RoutePoint? = null,
@@ -163,6 +209,7 @@ data class ChargingPlan(
     val plannedStops: List<PlannedStop>,
     val corridorStops: List<CorridorStop> = emptyList(),
     val warnings: List<String>,
+    val destinationStay: DestinationStaySummary? = null,
 )
 
 data class CarTelemetrySnapshot(
