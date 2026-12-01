@@ -1,11 +1,33 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from api.routing.charging_plan import (
     PlannedRouteStop,
     VehicleEnergyProfile,
     effective_consumption_wh_per_km,
 )
 from api.schemas import PlannedRouteStopResult, RouteTripSummaryResult
+
+
+def assign_stop_arrival_timings(
+    stops: list[PlannedRouteStop],
+) -> list[PlannedRouteStop]:
+    """Calcula el tiempo acumulado de llegada desde el inicio de cada tramo (ida o vuelta)."""
+    if not stops:
+        return []
+    result: list[PlannedRouteStop] = []
+    elapsed_min = 0.0
+    prev_leg: str | None = stops[0].trip_leg
+    for stop in stops:
+        if stop.trip_leg != prev_leg:
+            elapsed_min = 0.0
+            prev_leg = stop.trip_leg
+        elapsed_min += max(0.0, stop.leg_driving_minutes)
+        arrival_min = round(elapsed_min, 1)
+        result.append(replace(stop, cumulative_arrival_minutes=arrival_min))
+        elapsed_min += max(0.0, stop.charge_minutes)
+    return result
 
 
 def _leg_energy_kwh(leg_distance_km: float, consumption_wh_per_km: float) -> float:
@@ -85,6 +107,16 @@ def planned_stop_to_result(
     profile: VehicleEnergyProfile,
 ) -> PlannedRouteStopResult:
     metrics = enrich_planned_stop_metrics(stop, profile=profile)
+    arrival_min = (
+        round(stop.cumulative_arrival_minutes, 1)
+        if stop.cumulative_arrival_minutes is not None
+        else None
+    )
+    departure_min = (
+        round(arrival_min + max(0.0, stop.charge_minutes), 1)
+        if arrival_min is not None
+        else None
+    )
     return PlannedRouteStopResult(
         order=stop.order,
         station=stop.station,
@@ -95,6 +127,9 @@ def planned_stop_to_result(
         distance_from_origin_km=stop.distance_from_origin_km,
         leg_distance_km=stop.leg_distance_km,
         leg_driving_minutes=stop.leg_driving_minutes,
+        cumulative_arrival_minutes=arrival_min,
+        cumulative_departure_minutes=departure_min,
+        trip_leg=stop.trip_leg,
         soc_arrival_pct=stop.soc_arrival_pct,
         soc_departure_pct=stop.soc_departure_pct,
         charge_minutes=stop.charge_minutes,

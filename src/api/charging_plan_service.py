@@ -37,6 +37,7 @@ from api.routing.station_reliability import (
     find_planned_stop_alternatives,
     inspect_station_reliability,
 )
+from api.routing.trip_metrics import assign_stop_arrival_timings
 from api.schemas import DestinationStayAdviceResult
 from db.repository import StationRepository
 from db.spatial import haversine_m
@@ -411,6 +412,61 @@ def _enrich_with_destination_stay(
     return enriched, destination_stay_to_schema(advice, dest_ranked)
 
 
+def _sum_optional(a: float | None, b: float | None, *, digits: int = 2) -> float | None:
+    if a is None or b is None:
+        return None
+    return round(a + b, digits)
+
+
+def _merge_geojson_linestrings(first: dict | None, second: dict | None) -> dict | None:
+    if not first and not second:
+        return None
+    if not first:
+        return second
+    if not second:
+        return first
+    coords_a = list(first.get("coordinates") or [])
+    coords_b = list(second.get("coordinates") or [])
+    if not coords_a:
+        return second
+    if not coords_b:
+        return first
+    merged = coords_a + (coords_b[1:] if coords_a[-1] == coords_b[0] else coords_b)
+    return {"type": "LineString", "coordinates": merged}
+
+
+def _format_reset_charge_hint(
+    *,
+    vehicle: VehicleEnergyProfile,
+    arrival_soc_pct: float | None,
+    departure_soc_pct: float,
+    best_dest_kw: float,
+) -> str:
+    if arrival_soc_pct is not None and arrival_soc_pct >= departure_soc_pct:
+        return (
+            f"Reseteo en destino: llegas con ~{arrival_soc_pct:.0f} %, "
+            f"ya por encima del mínimo ({departure_soc_pct:.0f} %) para iniciar la vuelta."
+        )
+    start_soc = arrival_soc_pct if arrival_soc_pct is not None else vehicle.min_destination_soc_pct
+    delta_soc = max(0.0, departure_soc_pct - start_soc)
+    kwh_needed = vehicle.usable_capacity_kwh * delta_soc / 100.0
+    if best_dest_kw <= 0:
+        return (
+            f"Reseteo en destino: sin cargador público en 10 km; se asume recarga privada/alojamiento "
+            f"de ~{start_soc:.0f} % al {departure_soc_pct:.0f} % (~{kwh_needed:.0f} kWh) antes de la vuelta."
+        )
+    # En AC lenta el cargador embarcado de la mayoría de EVs limita a ~11 kW aunque el poste sea de 22 kW.
+    eff_kw = min(best_dest_kw, 11.0) if best_dest_kw <= 22.0 else min(best_dest_kw, vehicle.max_charge_power_kw)
+    hours = kwh_needed / max(eff_kw, 1.0)
+    total_min = int(round(hours * 60))
+    h, m = divmod(total_min, 60)
+    dur = f"{h}h {m:02d}m" if h > 0 else f"{m} min"
+    return (
+        f"Reseteo en destino: cargar de ~{start_soc:.0f} % al {departure_soc_pct:.0f} % "
+        f"(~{kwh_needed:.0f} kWh) ≈ {dur} a {eff_kw:.0f} kW durante la visita/estancia."
+    )
+
+
 def build_charging_plan(
     repo: StationRepository,
     *,
@@ -449,6 +505,7 @@ def build_charging_plan(
     exclude_commercial_hours: bool = False,
     exclude_parking: bool = False,
     include_destination_stay: bool = True,
+    destination_departure_soc_pct: float = 90.0,
     consumption_kwh_per_100km: float | None = None,
 ) -> ChargingPlanBuildResult:
     if min_kw is not None and max_kw is not None and min_kw > max_kw:
@@ -565,6 +622,246 @@ def build_charging_plan(
             destination_stay=None,
             preferred_operators=charging_preferences.preferred_operators,
             max_price_eur_kwh=charging_preferences.max_price_eur_kwh,
+        )
+
+    is_round_trip_dest = geodesic_path_km(origin_lat, origin_lon, dest_lat, dest_lon) < 1.0
+    if is_round_trip_dest and include_destination_stay and resolved_waypoints:
+        stay_lat, stay_lon = resolved_waypoints[-1]
+        outbound_waypoints = resolved_waypoints[:-1] or None
+        outbound = build_charging_plan(
+            repo,
+            origin_lat=origin_lat,
+            origin_lon=origin_lon,
+            soc_percent=soc_percent,
+            usable_capacity_kwh=usable_capacity_kwh,
+            consumption_wh_per_km=consumption_wh_per_km,
+            terrain_factor=terrain_factor,
+            reserve_soc_percent=reserve_soc_percent,
+            safe_margin_pct=safe_margin_pct,
+            adjusted_min_pct=adjusted_min_pct,
+            dest_lat=stay_lat,
+            dest_lon=stay_lon,
+            waypoints=outbound_waypoints,
+            min_kw=min_kw,
+            max_kw=max_kw,
+            country=country,
+            corridor_km=corridor_km,
+            behind_margin_km=behind_margin_km,
+            limit=limit,
+            include_route=include_route,
+            emergency_radius_km=emergency_radius_km,
+            destination_radius_km=destination_radius_km,
+            local_mobility_km=local_mobility_km,
+            route_preference=route_preference,
+            avoid_highways=avoid_highways,
+            vehicle_preset_id=vehicle_preset_id,
+            preferred_operators=preferred_operators,
+            max_price_eur_kwh=max_price_eur_kwh,
+            max_charge_power_kw=max_charge_power_kw,
+            min_destination_soc_pct=min_destination_soc_pct,
+            min_stop_arrival_soc_pct=min_stop_arrival_soc_pct,
+            max_charge_soc_pct=max_charge_soc_pct,
+            exclude_slow_chargers=exclude_slow_chargers,
+            exclude_commercial_hours=exclude_commercial_hours,
+            exclude_parking=exclude_parking,
+            include_destination_stay=True,
+            destination_departure_soc_pct=destination_departure_soc_pct,
+            consumption_kwh_per_100km=consumption_kwh_per_100km,
+        )
+        outbound_arrival_soc = (
+            outbound.computation.projected_soc_at_destination_with_plan
+            if outbound.computation.projected_soc_at_destination_with_plan is not None
+            else outbound.computation.soc_at_destination_pct
+        )
+        clamped_target = max(50.0, min(100.0, destination_departure_soc_pct))
+        return_start_soc = min(
+            100.0,
+            max(clamped_target, outbound_arrival_soc if outbound_arrival_soc is not None else 0.0),
+        )
+        return_leg = build_charging_plan(
+            repo,
+            origin_lat=stay_lat,
+            origin_lon=stay_lon,
+            soc_percent=return_start_soc,
+            usable_capacity_kwh=usable_capacity_kwh,
+            consumption_wh_per_km=consumption_wh_per_km,
+            terrain_factor=terrain_factor,
+            reserve_soc_percent=reserve_soc_percent,
+            safe_margin_pct=safe_margin_pct,
+            adjusted_min_pct=adjusted_min_pct,
+            dest_lat=origin_lat,
+            dest_lon=origin_lon,
+            waypoints=None,
+            min_kw=min_kw,
+            max_kw=max_kw,
+            country=country,
+            corridor_km=corridor_km,
+            behind_margin_km=behind_margin_km,
+            limit=limit,
+            include_route=include_route,
+            emergency_radius_km=emergency_radius_km,
+            destination_radius_km=destination_radius_km,
+            local_mobility_km=local_mobility_km,
+            route_preference=route_preference,
+            avoid_highways=avoid_highways,
+            vehicle_preset_id=vehicle_preset_id,
+            preferred_operators=preferred_operators,
+            max_price_eur_kwh=max_price_eur_kwh,
+            max_charge_power_kw=max_charge_power_kw,
+            min_destination_soc_pct=min_destination_soc_pct,
+            min_stop_arrival_soc_pct=min_stop_arrival_soc_pct,
+            max_charge_soc_pct=max_charge_soc_pct,
+            exclude_slow_chargers=exclude_slow_chargers,
+            exclude_commercial_hours=exclude_commercial_hours,
+            exclude_parking=exclude_parking,
+            include_destination_stay=False,
+            destination_departure_soc_pct=destination_departure_soc_pct,
+            consumption_kwh_per_100km=consumption_kwh_per_100km,
+        )
+
+        outbound_stops = [
+            replace(stop, order=idx, trip_leg="outbound")
+            for idx, stop in enumerate(outbound.computation.planned_stops, start=1)
+        ]
+        return_offset = len(outbound_stops)
+        return_stops = [
+            replace(stop, order=return_offset + idx, trip_leg="return")
+            for idx, stop in enumerate(return_leg.computation.planned_stops, start=1)
+        ]
+        combined_planned = assign_stop_arrival_timings([*outbound_stops, *return_stops])
+
+        seen_corridor_ids: set[str] = set()
+        merged_corridor = []
+        for s in [*outbound.computation.stops, *return_leg.computation.stops]:
+            if s.station.id not in seen_corridor_ids:
+                seen_corridor_ids.add(s.station.id)
+                merged_corridor.append(s)
+
+        return_warnings = [
+            f"Vuelta · {w}" if w.startswith("Parada ") else w
+            for w in return_leg.computation.warnings
+        ]
+        merged_warnings = list(dict.fromkeys([*outbound.computation.warnings, *return_warnings]))
+        merged_stay = outbound.destination_stay
+        if merged_stay is not None:
+            reset_hint = _format_reset_charge_hint(
+                vehicle=vehicle,
+                arrival_soc_pct=outbound_arrival_soc,
+                departure_soc_pct=return_start_soc,
+                best_dest_kw=merged_stay.bands.best_max_kw,
+            )
+            merged_stay = merged_stay.model_copy(
+                update={
+                    "reset_applied": True,
+                    "departure_soc_pct": round(return_start_soc, 1),
+                    "projected_soc_at_arrival_pct": (
+                        round(outbound_arrival_soc, 1) if outbound_arrival_soc is not None else None
+                    ),
+                    "charge_time_hint": reset_hint,
+                    "outbound_distance_km": outbound.route_distance_km,
+                    "outbound_duration_minutes": outbound.route_duration_minutes,
+                    "return_distance_km": return_leg.route_distance_km,
+                    "return_duration_minutes": return_leg.route_duration_minutes,
+                }
+            )
+
+        final_home_soc = (
+            return_leg.computation.projected_soc_at_destination_with_plan
+            if return_leg.computation.projected_soc_at_destination_with_plan is not None
+            else return_leg.computation.soc_at_destination_pct
+        )
+        merged_computation = type(outbound.computation)(
+            range_km=outbound.computation.range_km,
+            charging_reach_km=outbound.computation.charging_reach_km,
+            soc_at_destination_pct=final_home_soc,
+            reachable_without_stop=(
+                outbound.computation.reachable_without_stop
+                and return_leg.computation.reachable_without_stop
+            ),
+            stops=merged_corridor[:limit],
+            origin_stops=outbound.computation.origin_stops,
+            strategies=outbound.computation.strategies,
+            warnings=merged_warnings,
+            planned_stops=combined_planned,
+            projected_soc_at_destination_with_plan=final_home_soc,
+        )
+        merged_reliabilities = {
+            **(outbound.stop_reliabilities or {}),
+            **(return_leg.stop_reliabilities or {}),
+        }
+        merged_alternatives = {
+            **(outbound.stop_alternatives or {}),
+            **(return_leg.stop_alternatives or {}),
+        }
+        return ChargingPlanBuildResult(
+            mode="route",
+            vehicle=vehicle,
+            origin_lat=origin_lat,
+            origin_lon=origin_lon,
+            destination_lat=dest_lat,
+            destination_lon=dest_lon,
+            corridor_km=corridor_km,
+            route_distance_km=_sum_optional(outbound.route_distance_km, return_leg.route_distance_km, digits=2),
+            route_duration_minutes=_sum_optional(
+                outbound.route_duration_minutes, return_leg.route_duration_minutes, digits=1
+            ),
+            route_shortest_distance_km=_sum_optional(
+                outbound.route_shortest_distance_km, return_leg.route_shortest_distance_km, digits=2
+            ),
+            route_fastest_distance_km=_sum_optional(
+                outbound.route_fastest_distance_km, return_leg.route_fastest_distance_km, digits=2
+            ),
+            geodesic_distance_km=_sum_optional(
+                outbound.geodesic_distance_km, return_leg.geodesic_distance_km, digits=2
+            ),
+            route_conventional_distance_km=_sum_optional(
+                outbound.route_conventional_distance_km, return_leg.route_conventional_distance_km, digits=2
+            ),
+            route_conventional_duration_minutes=_sum_optional(
+                outbound.route_conventional_duration_minutes,
+                return_leg.route_conventional_duration_minutes,
+                digits=1,
+            ),
+            route_eco_distance_km=_sum_optional(
+                outbound.route_eco_distance_km, return_leg.route_eco_distance_km, digits=2
+            ),
+            route_eco_duration_minutes=_sum_optional(
+                outbound.route_eco_duration_minutes, return_leg.route_eco_duration_minutes, digits=1
+            ),
+            route_shortest_duration_minutes=_sum_optional(
+                outbound.route_shortest_duration_minutes, return_leg.route_shortest_duration_minutes, digits=1
+            ),
+            route_fastest_duration_minutes=_sum_optional(
+                outbound.route_fastest_duration_minutes, return_leg.route_fastest_duration_minutes, digits=1
+            ),
+            shortest_excess_km=_sum_optional(outbound.shortest_excess_km, return_leg.shortest_excess_km, digits=2),
+            route_variants_approximate=(
+                outbound.route_variants_approximate or return_leg.route_variants_approximate
+            ),
+            route_geometry=_merge_geojson_linestrings(outbound.route_geometry, return_leg.route_geometry),
+            preview_route_geometry=None,
+            route_shortest_geometry=_merge_geojson_linestrings(
+                outbound.route_shortest_geometry, return_leg.route_shortest_geometry
+            ),
+            route_fastest_geometry=_merge_geojson_linestrings(
+                outbound.route_fastest_geometry, return_leg.route_fastest_geometry
+            ),
+            route_conventional_geometry=_merge_geojson_linestrings(
+                outbound.route_conventional_geometry, return_leg.route_conventional_geometry
+            ),
+            route_eco_geometry=_merge_geojson_linestrings(
+                outbound.route_eco_geometry, return_leg.route_eco_geometry
+            ),
+            route_preference=route_preference,
+            avoid_highways=avoid_highways,
+            exclude_slow_chargers=exclude_slow_chargers,
+            computation=merged_computation,
+            candidates_in_bbox=outbound.candidates_in_bbox + return_leg.candidates_in_bbox,
+            destination_stay=merged_stay,
+            preferred_operators=charging_preferences.preferred_operators,
+            max_price_eur_kwh=charging_preferences.max_price_eur_kwh,
+            stop_reliabilities=merged_reliabilities or None,
+            stop_alternatives=merged_alternatives or None,
         )
 
     try:
@@ -777,6 +1074,12 @@ def build_charging_plan(
         computation = replace(
             computation,
             warnings=[*computation.warnings, *extra_warnings],
+        )
+
+    if computation.planned_stops:
+        computation = replace(
+            computation,
+            planned_stops=assign_stop_arrival_timings(computation.planned_stops),
         )
 
     return ChargingPlanBuildResult(

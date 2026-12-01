@@ -188,6 +188,9 @@ class PlannedRouteStopResult(BaseModel):
     distance_from_origin_km: float
     leg_distance_km: float
     leg_driving_minutes: float = 0.0
+    cumulative_arrival_minutes: float | None = None
+    cumulative_departure_minutes: float | None = None
+    trip_leg: Literal["outbound", "return"] | None = None
     soc_arrival_pct: float
     soc_departure_pct: float
     charge_minutes: float
@@ -267,6 +270,12 @@ class DestinationStayAdviceResult(BaseModel):
     fast_backup_radius_km: float = 50.0
     fast_backup_min_soc_pct: float | None = None
     fast_backup_charger: DestinationChargerOption | None = None
+    reset_applied: bool = False
+    departure_soc_pct: float | None = None
+    outbound_distance_km: float | None = None
+    outbound_duration_minutes: float | None = None
+    return_distance_km: float | None = None
+    return_duration_minutes: float | None = None
 
 
 class ChargingPlanResponse(BaseModel):

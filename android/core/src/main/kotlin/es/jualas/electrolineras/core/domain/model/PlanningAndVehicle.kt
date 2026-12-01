@@ -144,6 +144,10 @@ data class PlannedStop(
     val classification: String,
     val reliability: StationReliability?,
     val alternatives: List<StopAlternative> = emptyList(),
+    val legDrivingMinutes: Double = 0.0,
+    val cumulativeArrivalMinutes: Double? = null,
+    val cumulativeDepartureMinutes: Double? = null,
+    val tripLeg: String? = null,
 )
 
 data class DestinationChargerInfo(
@@ -181,6 +185,7 @@ data class DestinationChargerInfo(
 data class DestinationStaySummary(
     val infrastructureLevel: String,
     val recommendedSocPct: Double,
+    val projectedSocAtArrivalPct: Double? = null,
     val summary: String,
     val chargeTimeHint: String,
     val acSlowTotal: Int,
@@ -189,6 +194,12 @@ data class DestinationStaySummary(
     val fastBackupRadiusKm: Double = 50.0,
     val fastBackupMinSocPct: Double? = null,
     val fastBackupCharger: DestinationChargerInfo? = null,
+    val resetApplied: Boolean = false,
+    val departureSocPct: Double? = null,
+    val outboundDistanceKm: Double? = null,
+    val outboundDurationMinutes: Double? = null,
+    val returnDistanceKm: Double? = null,
+    val returnDurationMinutes: Double? = null,
     val warnings: List<String> = emptyList(),
 )
 

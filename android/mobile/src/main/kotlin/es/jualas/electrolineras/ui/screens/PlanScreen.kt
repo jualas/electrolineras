@@ -62,6 +62,7 @@ import es.jualas.electrolineras.ui.components.ReliabilityBox
 import es.jualas.electrolineras.ui.components.StationNavButtons
 import es.jualas.electrolineras.ui.theme.ElectroColors
 import es.jualas.electrolineras.viewmodel.ElectrolinerasUiState
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -223,7 +224,7 @@ fun PlanScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "Muestra cargador lento activo en el destino + Plan B rápido (<50 km) y reserva batería al llegar.",
+                                text = "En ida y vuelta resetea la carga en destino y sale de vuelta con ≥90 %. Muestra cargador activo + Plan B rápido (<50 km).",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -408,6 +409,19 @@ fun PlanScreen(
                         if (summaryParts.isNotEmpty()) {
                             Text(summaryParts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                         }
+                        plan.destinationStay?.takeIf { it.resetApplied }?.let { stay ->
+                            Spacer(Modifier.height(6.dp))
+                            val depSoc = stay.departureSocPct?.roundToInt() ?: 90
+                            val arrSocText = stay.projectedSocAtArrivalPct?.let {
+                                String.format(Locale.getDefault(), "Llegas ~%.0f %% → ", it)
+                            } ?: ""
+                            Text(
+                                text = "Reseteo en destino: ${arrSocText}vuelta saliendo al $depSoc %",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         if (plan.variants.size > 1) {
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -503,7 +517,41 @@ fun PlanScreen(
             }
 
             val destStay = plan.destinationStay
-            if (state.includeDestinationStay && destStay != null) {
+            val showResetTimeline = state.includeDestinationStay && destStay != null && destStay.resetApplied
+            if (showResetTimeline && destStay != null) {
+                val outboundStops = plan.plannedStops.filter { it.tripLeg != "return" }
+                val returnStops = plan.plannedStops.filter { it.tripLeg == "return" }
+
+                if (outboundStops.isNotEmpty()) {
+                    item(key = "header_outbound") {
+                        Text(
+                            text = buildString {
+                                append("Ida")
+                                destStay.outboundDistanceKm?.let {
+                                    append(String.format(Locale.getDefault(), " · %.0f km", it))
+                                }
+                                destStay.outboundDurationMinutes?.let {
+                                    append(" · ${formatDurationMinutes(it)}")
+                                }
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    items(outboundStops, key = { "stop_out_${it.order}_${it.station.id}" }) { stop ->
+                        PlannedStopCard(
+                            stop = stop,
+                            reliability = state.reliabilities[stop.station.id] ?: stop.reliability,
+                            verifying = stop.station.id in state.verifyingStationIds,
+                            excludeCommercialHours = state.excludeCommercialHours,
+                            onVerify = { onVerifyStation(stop.station.id) },
+                            onUseAlternative = { alt -> onReplacePlannedStop(stop.order, alt) },
+                            onAvoidCommercialHours = { onToggleExcludeCommercialHours(true, true) },
+                        )
+                    }
+                }
+
                 item(key = "destination_stay_card") {
                     DestinationStayCard(
                         destinationLabel = state.selectedDestination?.label,
@@ -513,18 +561,75 @@ fun PlanScreen(
                         onVerify = onVerifyStation,
                     )
                 }
-            }
 
-            items(plan.plannedStops, key = { "stop_${it.order}_${it.station.id}" }) { stop ->
-                PlannedStopCard(
-                    stop = stop,
-                    reliability = state.reliabilities[stop.station.id] ?: stop.reliability,
-                    verifying = stop.station.id in state.verifyingStationIds,
-                    excludeCommercialHours = state.excludeCommercialHours,
-                    onVerify = { onVerifyStation(stop.station.id) },
-                    onUseAlternative = { alt -> onReplacePlannedStop(stop.order, alt) },
-                    onAvoidCommercialHours = { onToggleExcludeCommercialHours(true, true) },
-                )
+                item(key = "header_return") {
+                    val depSoc = destStay.departureSocPct?.roundToInt() ?: 90
+                    Text(
+                        text = buildString {
+                            append("Vuelta (saliendo al $depSoc %)")
+                            destStay.returnDistanceKm?.let {
+                                append(String.format(Locale.getDefault(), " · %.0f km", it))
+                            }
+                            destStay.returnDurationMinutes?.let {
+                                append(" · ${formatDurationMinutes(it)}")
+                            }
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (returnStops.isEmpty()) {
+                    item(key = "return_no_stops") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = ElectroColors.AvailableBg),
+                        ) {
+                            Text(
+                                text = "Vuelta directa sin paradas saliendo al ${destStay.departureSocPct?.roundToInt() ?: 90} % desde destino.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                } else {
+                    items(returnStops, key = { "stop_ret_${it.order}_${it.station.id}" }) { stop ->
+                        PlannedStopCard(
+                            stop = stop,
+                            reliability = state.reliabilities[stop.station.id] ?: stop.reliability,
+                            verifying = stop.station.id in state.verifyingStationIds,
+                            excludeCommercialHours = state.excludeCommercialHours,
+                            onVerify = { onVerifyStation(stop.station.id) },
+                            onUseAlternative = { alt -> onReplacePlannedStop(stop.order, alt) },
+                            onAvoidCommercialHours = { onToggleExcludeCommercialHours(true, true) },
+                        )
+                    }
+                }
+            } else {
+                if (state.includeDestinationStay && destStay != null) {
+                    item(key = "destination_stay_card") {
+                        DestinationStayCard(
+                            destinationLabel = state.selectedDestination?.label,
+                            stay = destStay,
+                            reliabilities = state.reliabilities,
+                            verifyingIds = state.verifyingStationIds,
+                            onVerify = onVerifyStation,
+                        )
+                    }
+                }
+
+                items(plan.plannedStops, key = { "stop_${it.order}_${it.station.id}" }) { stop ->
+                    PlannedStopCard(
+                        stop = stop,
+                        reliability = state.reliabilities[stop.station.id] ?: stop.reliability,
+                        verifying = stop.station.id in state.verifyingStationIds,
+                        excludeCommercialHours = state.excludeCommercialHours,
+                        onVerify = { onVerifyStation(stop.station.id) },
+                        onUseAlternative = { alt -> onReplacePlannedStop(stop.order, alt) },
+                        onAvoidCommercialHours = { onToggleExcludeCommercialHours(true, true) },
+                    )
+                }
             }
         }
     }
@@ -553,6 +658,19 @@ private fun DestinationStayCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
+            if (stay.resetApplied) {
+                Spacer(Modifier.height(6.dp))
+                val arrPart = stay.projectedSocAtArrivalPct?.let {
+                    String.format(Locale.getDefault(), "Llegas ~%.0f %% → ", it)
+                } ?: ""
+                val depPart = String.format(Locale.getDefault(), "Sales de vuelta al %.0f %%", stay.departureSocPct ?: 90.0)
+                Text(
+                    text = "Reseteo activo: $arrPart$depPart",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             if (stay.summary.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -708,8 +826,13 @@ private fun PlannedStopCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val legPrefix = when (stop.tripLeg) {
+                    "outbound" -> "Ida · "
+                    "return" -> "Vuelta · "
+                    else -> ""
+                }
                 Text(
-                    text = "Parada ${stop.order} · ${stop.station.name}",
+                    text = "${legPrefix}Parada ${stop.order} · ${stop.station.name}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
@@ -721,12 +844,31 @@ private fun PlannedStopCard(
                     fontWeight = FontWeight.Bold,
                 )
             }
+            val arrivalMin = stop.cumulativeArrivalMinutes ?: stop.legDrivingMinutes.takeIf { it > 0.0 }
+            if (arrivalMin != null && arrivalMin > 0.0) {
+                Spacer(Modifier.height(4.dp))
+                val legDriveText = if (stop.legDrivingMinutes > 0.0) {
+                    " · Tramo ${formatDurationMinutes(stop.legDrivingMinutes)} (${String.format(Locale.getDefault(), "%.0f km", stop.legDistanceKm)})"
+                } else {
+                    String.format(Locale.getDefault(), " · Tramo %.0f km", stop.legDistanceKm)
+                }
+                val arrivalText = if (stop.tripLeg == "return") {
+                    "Llegada al cargador en ${formatDurationMinutes(arrivalMin)} desde destino$legDriveText"
+                } else {
+                    "Llegada al cargador en ${formatDurationMinutes(arrivalMin)} (aprox. ${formatClockEtaFromNow(arrivalMin)})$legDriveText"
+                }
+                Text(
+                    text = arrivalText,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = String.format(
                     Locale.getDefault(),
-                    "Tramo %.0f km · Llegas con %.0f %% → Sales con %.0f %% (~%.0f min)",
-                    stop.legDistanceKm,
+                    "Llegas con %.0f %% → Sales con %.0f %% (~%.0f min de carga)",
                     stop.socArrivalPct,
                     stop.socDeparturePct,
                     stop.chargeMinutes,
@@ -816,4 +958,22 @@ private fun PlannedStopCard(
             }
         }
     }
+}
+
+private fun formatDurationMinutes(minutes: Double): String {
+    val total = minutes.roundToInt().coerceAtLeast(0)
+    val h = total / 60
+    val m = total % 60
+    return if (h > 0) "${h}h ${String.format(Locale.getDefault(), "%02dm", m)}" else "$m min"
+}
+
+private fun formatClockEtaFromNow(minutesFromNow: Double): String {
+    val cal = Calendar.getInstance()
+    cal.add(Calendar.MINUTE, minutesFromNow.roundToInt().coerceAtLeast(0))
+    return String.format(
+        Locale.getDefault(),
+        "%02d:%02d",
+        cal.get(Calendar.HOUR_OF_DAY),
+        cal.get(Calendar.MINUTE),
+    )
 }

@@ -88,6 +88,8 @@ class PlannedRouteStop:
     soc_departure_pct: float
     charge_minutes: float
     classification: ChargingClassification
+    trip_leg: Literal["outbound", "return"] | None = None
+    cumulative_arrival_minutes: float | None = None
 
 
 @dataclass(frozen=True)

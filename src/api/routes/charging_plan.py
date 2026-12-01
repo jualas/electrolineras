@@ -386,6 +386,14 @@ def stations_charging_plan(
         bool,
         Query(description="Analizar carga lenta en destino + Plan B rápido (<50 km) y margen seguro de llegada"),
     ] = True,
+    destination_departure_soc_pct: Annotated[
+        float,
+        Query(
+            ge=50,
+            le=100,
+            description="SOC mínimo de salida tras recargar en destino en ida y vuelta (default 90%)",
+        ),
+    ] = 90.0,
     consumption_kwh_per_100km: Annotated[
         float | None,
         Query(gt=0, le=50, description="Consumo (kWh/100 km); alternativa a consumption_wh_per_km"),
@@ -439,6 +447,7 @@ def stations_charging_plan(
         exclude_commercial_hours=exclude_commercial_hours,
         exclude_parking=exclude_parking,
         include_destination_stay=include_destination_stay,
+        destination_departure_soc_pct=destination_departure_soc_pct,
         consumption_kwh_per_100km=consumption_kwh_per_100km,
     )
     return charging_plan_to_response(built)

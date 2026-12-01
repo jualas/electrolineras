@@ -266,6 +266,10 @@ object JsonParsers {
                         order = item.optInt("order", i + 1),
                         station = station,
                         legDistanceKm = item.optDouble("leg_distance_km", 0.0),
+                        legDrivingMinutes = item.optDouble("leg_driving_minutes", 0.0),
+                        cumulativeArrivalMinutes = item.optNullableDouble("cumulative_arrival_minutes"),
+                        cumulativeDepartureMinutes = item.optNullableDouble("cumulative_departure_minutes"),
+                        tripLeg = item.optNullableString("trip_leg"),
                         socArrivalPct = item.optDouble("soc_arrival_pct", 0.0),
                         socDeparturePct = item.optDouble("soc_departure_pct", 80.0),
                         chargeMinutes = item.optDouble("charge_minutes", 0.0),
@@ -381,6 +385,7 @@ object JsonParsers {
         return DestinationStaySummary(
             infrastructureLevel = obj.optString("infrastructure_level", "unknown"),
             recommendedSocPct = obj.optDouble("recommended_soc_at_arrival_pct", 20.0),
+            projectedSocAtArrivalPct = obj.optNullableDouble("projected_soc_at_arrival_pct"),
             summary = obj.optNullableString("summary") ?: "",
             chargeTimeHint = obj.optNullableString("charge_time_hint") ?: "",
             acSlowTotal = bands?.optInt("ac_slow", 0) ?: 0,
@@ -389,6 +394,12 @@ object JsonParsers {
             fastBackupRadiusKm = obj.optDouble("fast_backup_radius_km", 50.0),
             fastBackupMinSocPct = obj.optNullableDouble("fast_backup_min_soc_pct"),
             fastBackupCharger = parseDestinationChargerInfo(obj.optJSONObject("fast_backup_charger")),
+            resetApplied = obj.optBoolean("reset_applied", false),
+            departureSocPct = obj.optNullableDouble("departure_soc_pct"),
+            outboundDistanceKm = obj.optNullableDouble("outbound_distance_km"),
+            outboundDurationMinutes = obj.optNullableDouble("outbound_duration_minutes"),
+            returnDistanceKm = obj.optNullableDouble("return_distance_km"),
+            returnDurationMinutes = obj.optNullableDouble("return_duration_minutes"),
             warnings = warns,
         )
     }
