@@ -448,6 +448,7 @@ def build_charging_plan(
     exclude_slow_chargers: bool = False,
     exclude_commercial_hours: bool = False,
     exclude_parking: bool = False,
+    include_destination_stay: bool = True,
     consumption_kwh_per_100km: float | None = None,
 ) -> ChargingPlanBuildResult:
     if min_kw is not None and max_kw is not None and min_kw > max_kw:
@@ -586,15 +587,19 @@ def build_charging_plan(
     range_km = estimate_range_km(vehicle)
     charging_reach_km = estimate_charging_reach_km(vehicle)
 
-    # Si el destino (viaje solo ida) solo tiene carga lenta (≤22 kW) y hay Plan B rápido en 50 km,
-    # aseguramos margen al llegar suficiente para alcanzar ese Plan B si el cargador lento falla.
+    # En ida y vuelta, el destino real de visita es el último punto intermedio; en solo ida es dest_lat/lon.
     is_round_trip_dest = geodesic_path_km(origin_lat, origin_lon, dest_lat, dest_lon) < 1.0
+    stay_lat, stay_lon = (
+        resolved_waypoints[-1]
+        if is_round_trip_dest and resolved_waypoints
+        else (dest_lat, dest_lon)
+    )
     planning_vehicle = vehicle
-    if not is_round_trip_dest and vehicle.min_destination_soc_pct <= 15.0:
+    if include_destination_stay and not is_round_trip_dest and vehicle.min_destination_soc_pct <= 15.0:
         pre_dest_ranked = rank_stations_near_point(
             repo,
-            lat=dest_lat,
-            lon=dest_lon,
+            lat=stay_lat,
+            lon=stay_lon,
             min_kw=None,
             max_kw=None,
             countries=countries,
@@ -603,8 +608,8 @@ def build_charging_plan(
         if pre_dest_ranked:
             pre_backup_ranked = rank_stations_near_point(
                 repo,
-                lat=dest_lat,
-                lon=dest_lon,
+                lat=stay_lat,
+                lon=stay_lon,
                 min_kw=50.0,
                 max_kw=None,
                 countries=countries,
@@ -705,21 +710,27 @@ def build_charging_plan(
                 f"Se mantiene el filtro ≥{initial_kw} kW; bajar potencia no mejora el plan."
             )
 
-    computation, destination_stay = _enrich_with_destination_stay(
-        repo,
-        dest_lat=dest_lat,
-        dest_lon=dest_lon,
-        vehicle=planning_vehicle,
-        destination_radius_km=destination_radius_km,
-        local_mobility_km=local_mobility_km,
-        countries=countries,
-        computation=computation,
-        projected_soc_at_arrival_pct=(
-            computation.projected_soc_at_destination_with_plan
-            if computation.projected_soc_at_destination_with_plan is not None
-            else computation.soc_at_destination_pct
-        ),
-    )
+    destination_stay = None
+    if include_destination_stay:
+        computation, destination_stay = _enrich_with_destination_stay(
+            repo,
+            dest_lat=stay_lat,
+            dest_lon=stay_lon,
+            vehicle=planning_vehicle,
+            destination_radius_km=destination_radius_km,
+            local_mobility_km=local_mobility_km,
+            countries=countries,
+            computation=computation,
+            projected_soc_at_arrival_pct=(
+                None
+                if is_round_trip_dest
+                else (
+                    computation.projected_soc_at_destination_with_plan
+                    if computation.projected_soc_at_destination_with_plan is not None
+                    else computation.soc_at_destination_pct
+                )
+            ),
+        )
 
     extra_warnings = [*power_fallback_warnings, *(osrm_warnings or [])]
     stop_reliabilities: dict[str, StationReliabilityReport] = {}

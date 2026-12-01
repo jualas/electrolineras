@@ -192,6 +192,7 @@ class ElectrolinerasApiClient(
         terrainFactor: Double,
         minKw: Double?,
         excludeCommercialHours: Boolean,
+        includeDestinationStay: Boolean,
     ): ChargingPlan {
         val url = baseUrl("/api/v1/stations/charging-plan").newBuilder()
             .addQueryParameter("origin_lat", originLat.format6())
@@ -216,6 +217,7 @@ class ElectrolinerasApiClient(
                 }
                 if (minKw != null && minKw > 0.0) addQueryParameter("min_kw", minKw.format1())
                 if (excludeCommercialHours) addQueryParameter("exclude_commercial_hours", "true")
+                if (!includeDestinationStay) addQueryParameter("include_destination_stay", "false")
             }
             .build()
         return JsonParsers.parseChargingPlan(executeGet(url.toString()))

@@ -79,6 +79,7 @@ fun PlanScreen(
     onMoveWaypoint: (Int, Int) -> Unit,
     onToggleRoundTrip: (Boolean, Boolean) -> Unit,
     onToggleExcludeCommercialHours: (Boolean, Boolean) -> Unit,
+    onToggleDestinationStay: (Boolean, Boolean) -> Unit,
     onSelectPreference: (RoutePreference, Boolean) -> Unit,
     onSelectTripCondition: (TripCondition, Boolean) -> Unit,
     onSocChange: (Int) -> Unit,
@@ -206,6 +207,30 @@ fun PlanScreen(
                         Switch(
                             checked = state.excludeCommercialHours,
                             onCheckedChange = { onToggleExcludeCommercialHours(it, state.chargingPlan != null) },
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Carga en destino (visita / fin de semana)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Muestra cargador lento activo en el destino + Plan B rápido (<50 km) y reserva batería al llegar.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.includeDestinationStay,
+                            onCheckedChange = { onToggleDestinationStay(it, state.chargingPlan != null) },
                         )
                     }
 
@@ -477,6 +502,19 @@ fun PlanScreen(
                 }
             }
 
+            val destStay = plan.destinationStay
+            if (state.includeDestinationStay && destStay != null) {
+                item(key = "destination_stay_card") {
+                    DestinationStayCard(
+                        destinationLabel = state.selectedDestination?.label,
+                        stay = destStay,
+                        reliabilities = state.reliabilities,
+                        verifyingIds = state.verifyingStationIds,
+                        onVerify = onVerifyStation,
+                    )
+                }
+            }
+
             items(plan.plannedStops, key = { "stop_${it.order}_${it.station.id}" }) { stop ->
                 PlannedStopCard(
                     stop = stop,
@@ -488,24 +526,13 @@ fun PlanScreen(
                     onAvoidCommercialHours = { onToggleExcludeCommercialHours(true, true) },
                 )
             }
-
-            val destStay = plan.destinationStay
-            if (destStay != null && !plan.isRoundTrip) {
-                item(key = "destination_stay_card") {
-                    DestinationStayCard(
-                        stay = destStay,
-                        reliabilities = state.reliabilities,
-                        verifyingIds = state.verifyingStationIds,
-                        onVerify = onVerifyStation,
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
 private fun DestinationStayCard(
+    destinationLabel: String?,
     stay: DestinationStaySummary,
     reliabilities: Map<String, StationReliability>,
     verifyingIds: Set<String>,
@@ -516,8 +543,13 @@ private fun DestinationStayCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
+            val shortDest = destinationLabel?.substringBefore(",")?.trim()?.takeIf { it.isNotEmpty() }
             Text(
-                text = "Carga en destino (visita / fin de semana)",
+                text = if (shortDest != null) {
+                    "Carga en destino · $shortDest"
+                } else {
+                    "Carga en destino (visita / fin de semana)"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )

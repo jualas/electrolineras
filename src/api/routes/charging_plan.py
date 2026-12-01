@@ -382,6 +382,10 @@ def stations_charging_plan(
         bool,
         Query(description="Excluir cargadores dentro de parkings/garajes cerrados"),
     ] = False,
+    include_destination_stay: Annotated[
+        bool,
+        Query(description="Analizar carga lenta en destino + Plan B rápido (<50 km) y margen seguro de llegada"),
+    ] = True,
     consumption_kwh_per_100km: Annotated[
         float | None,
         Query(gt=0, le=50, description="Consumo (kWh/100 km); alternativa a consumption_wh_per_km"),
@@ -434,6 +438,7 @@ def stations_charging_plan(
         exclude_slow_chargers=exclude_slow_chargers,
         exclude_commercial_hours=exclude_commercial_hours,
         exclude_parking=exclude_parking,
+        include_destination_stay=include_destination_stay,
         consumption_kwh_per_100km=consumption_kwh_per_100km,
     )
     return charging_plan_to_response(built)

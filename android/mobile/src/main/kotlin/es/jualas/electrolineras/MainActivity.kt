@@ -136,6 +136,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
                     onMoveWaypoint = vm::moveWaypoint,
                     onToggleRoundTrip = vm::setRoundTrip,
                     onToggleExcludeCommercialHours = vm::setExcludeCommercialHours,
+                    onToggleDestinationStay = vm::setIncludeDestinationStay,
                     onSelectPreference = vm::selectRoutePreference,
                     onSelectTripCondition = vm::selectTripCondition,
                     onSocChange = vm::updateVehicleSoc,

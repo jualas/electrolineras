@@ -53,6 +53,7 @@ data class ElectrolinerasUiState(
     val waypointSuggestions: List<GeocodePlace> = emptyList(),
     val waypoints: List<GeocodePlace> = emptyList(),
     val roundTrip: Boolean = false,
+    val includeDestinationStay: Boolean = true,
     val routePreference: RoutePreference = RoutePreference.ECO,
     val tripCondition: TripCondition = TripCondition.NORMAL,
     val chargingPlan: ChargingPlan? = null,
@@ -347,6 +348,13 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun setIncludeDestinationStay(enabled: Boolean, recomputeIfReady: Boolean = false) {
+        _uiState.update { it.copy(includeDestinationStay = enabled) }
+        if (recomputeIfReady && _uiState.value.selectedDestination != null && _uiState.value.location != null) {
+            computeChargingPlan()
+        }
+    }
+
     fun selectRoutePreference(pref: RoutePreference, recomputeIfReady: Boolean = false) {
         _uiState.update { it.copy(routePreference = pref) }
         if (recomputeIfReady && _uiState.value.selectedDestination != null && _uiState.value.location != null) {
@@ -439,6 +447,7 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
                     terrainFactor = state.tripCondition.factor,
                     minKw = state.powerPreset.minKw ?: 150.0,
                     excludeCommercialHours = state.excludeCommercialHours,
+                    includeDestinationStay = state.includeDestinationStay,
                 )
                 val plan = rawPlan.copy(
                     waypoints = effectiveWaypoints,

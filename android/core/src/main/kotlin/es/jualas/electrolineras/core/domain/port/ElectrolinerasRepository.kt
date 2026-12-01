@@ -76,6 +76,7 @@ interface ElectrolinerasRepository {
         terrainFactor: Double = 1.0,
         minKw: Double? = 150.0,
         excludeCommercialHours: Boolean = false,
+        includeDestinationStay: Boolean = true,
     ): ChargingPlan
 
     suspend fun fetchLiveVehicleState(): LiveVehicleState
