@@ -56,6 +56,7 @@ import es.jualas.electrolineras.core.domain.model.StationReliability
 import es.jualas.electrolineras.core.domain.model.StopAlternative
 import es.jualas.electrolineras.core.domain.model.TripCondition
 import es.jualas.electrolineras.core.domain.model.TripExport
+import es.jualas.electrolineras.core.domain.model.VehicleProfile
 import es.jualas.electrolineras.platform.ExternalActions
 import es.jualas.electrolineras.ui.components.OperationalStatusRow
 import es.jualas.electrolineras.ui.components.ReliabilityBox
@@ -70,6 +71,7 @@ import kotlin.math.roundToInt
 @Composable
 fun PlanScreen(
     state: ElectrolinerasUiState,
+    onSelectVehiclePreset: (VehicleProfile, Boolean) -> Unit,
     onDestinationQueryChange: (String) -> Unit,
     onSearchDestination: () -> Unit,
     onSelectDestination: (GeocodePlace) -> Unit,
@@ -102,13 +104,25 @@ fun PlanScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VehicleProfile.PRESETS.forEach { preset ->
+                    FilterChip(
+                        selected = state.currentVehicle.presetId == preset.presetId,
+                        onClick = { onSelectVehiclePreset(preset, state.chargingPlan != null) },
+                        label = { Text(preset.name) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = String.format(
                     Locale.getDefault(),
-                    "%s · %.1f kWh · %.1f kWh/100 km · ~%d km útiles",
+                    "%s · %.1f kWh · %.1f kWh/100 km · máx. %.0f kW · ~%d km útiles",
                     state.currentVehicle.name,
                     state.currentVehicle.usableCapacityKwh,
                     state.currentVehicle.consumptionKwhPer100Km,
+                    state.currentVehicle.maxChargePowerKw,
                     state.currentVehicle.estimatedUsableRangeKm(state.tripCondition.factor),
                 ),
                 style = MaterialTheme.typography.bodySmall,

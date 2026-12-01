@@ -126,6 +126,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
 
                 MobileTab.PLAN -> PlanScreen(
                     state = state,
+                    onSelectVehiclePreset = vm::applyVehiclePreset,
                     onDestinationQueryChange = vm::updateDestinationQuery,
                     onSearchDestination = vm::searchDestinationPlaces,
                     onSelectDestination = vm::selectDestination,
@@ -153,7 +154,7 @@ private fun ElectrolinerasNativeApp(vm: ElectrolinerasViewModel = viewModel()) {
 
                 MobileTab.VEHICLE -> VehicleScreen(
                     state = state,
-                    onApplyPreset = vm::applyVehiclePreset,
+                    onApplyPreset = { vm.applyVehiclePreset(it) },
                     onSaveManualParams = vm::saveManualVehicleParams,
                     onSocChange = vm::updateVehicleSoc,
                     onSyncLiveTelemetry = vm::syncLiveVehicleTelemetry,

@@ -480,10 +480,13 @@ class ElectrolinerasViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun applyVehiclePreset(preset: VehicleProfile) {
+    fun applyVehiclePreset(preset: VehicleProfile, recomputePlanIfReady: Boolean = false) {
         val next = preset.copy(socPercent = _uiState.value.vehicleSocPercent)
         settings.saveVehicleProfile(next)
         _uiState.update { it.copy(vehicleProfile = next) }
+        if (recomputePlanIfReady && _uiState.value.selectedDestination != null && _uiState.value.location != null) {
+            computeChargingPlan()
+        }
     }
 
     fun saveManualVehicleParams(
