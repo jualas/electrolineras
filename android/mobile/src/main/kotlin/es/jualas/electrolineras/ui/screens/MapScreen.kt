@@ -575,6 +575,18 @@ fun MapScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 OperationalStatusRow(station = station)
+                val sheetMeta = listOfNotNull(
+                    if (station.connectors.isNotEmpty()) "${station.connectors.size} conector(es)" else null,
+                    station.dynamicPriceEurKwh?.let {
+                        String.format(Locale.getDefault(), "%.2f €/kWh sin IVA", it)
+                    } ?: "Precio no publicado",
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = sheetMeta.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 if (!station.address.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(station.address!!, style = MaterialTheme.typography.bodySmall)
