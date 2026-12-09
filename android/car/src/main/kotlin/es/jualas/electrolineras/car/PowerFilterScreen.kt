@@ -60,6 +60,7 @@ class PowerFilterScreen(
 }
 
 private fun PowerPreset.carTitle(): String = when (this) {
+    PowerPreset.ALL -> "Todos los cargadores"
     PowerPreset.TRIP_150 -> "Viaje carretera (≥150 kW)"
     PowerPreset.BACKUP_100 -> "Alternativos / emergencia (≥100 kW)"
     PowerPreset.FAST_50 -> "Rápidos DC (≥50 kW)"
@@ -68,6 +69,7 @@ private fun PowerPreset.carTitle(): String = when (this) {
 }
 
 private fun PowerPreset.carSubtitle(): String = when (this) {
+    PowerPreset.ALL -> "Sin filtro de potencia · incluye parkings y centros comerciales"
     PowerPreset.TRIP_150 -> "Carga ultrarrápida recomendada para viajes largos"
     PowerPreset.BACKUP_100 -> "Plan alternativo o emergencia en carretera"
     PowerPreset.FAST_50 -> "Carga media DC en ciudad o zonas sin ultrarrápidos"

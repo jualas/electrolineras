@@ -33,7 +33,7 @@ data class ElectrolinerasUiState(
     val hasLocationPermission: Boolean = false,
     val location: DeviceCoords? = null,
     val locating: Boolean = false,
-    val powerPreset: PowerPreset = PowerPreset.TRIP_150,
+    val powerPreset: PowerPreset = PowerPreset.ALL,
     val excludeCommercialHours: Boolean = false,
     val nearbyStations: List<Station> = emptyList(),
     val nearbyLoading: Boolean = false,

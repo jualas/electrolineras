@@ -27,7 +27,7 @@ class CarSettingsStore(context: Context) {
         }
 
     var powerPreset: PowerPreset
-        get() = PowerPreset.fromId(prefs.getString(KEY_POWER_PRESET, PowerPreset.TRIP_150.id))
+        get() = PowerPreset.fromId(prefs.getString(KEY_POWER_PRESET, PowerPreset.ALL.id))
         set(value) {
             prefs.edit().putString(KEY_POWER_PRESET, value.id).apply()
         }

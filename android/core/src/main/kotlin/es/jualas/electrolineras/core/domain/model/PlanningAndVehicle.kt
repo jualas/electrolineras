@@ -7,6 +7,7 @@ enum class PowerPreset(
     val maxKw: Double?,
     val excludeParking: Boolean = false,
 ) {
+    ALL("all", "Todos", null, null, false),
     TRIP_150("trip150", "≥150 kW", 150.0, null, false),
     BACKUP_100("trip", "≥100 kW", 100.0, null, false),
     FAST_50("fast", "≥50 kW", 50.0, null, false),
@@ -20,12 +21,13 @@ enum class PowerPreset(
             BACKUP_100 -> FAST_50
             FAST_50 -> SLOW_SURFACE
             SLOW_SURFACE -> SLOW_AC
-            SLOW_AC -> TRIP_150
+            SLOW_AC -> ALL
+            ALL -> TRIP_150
         }
 
     companion object {
         fun fromId(id: String?): PowerPreset =
-            entries.firstOrNull { it.id == id } ?: TRIP_150
+            entries.firstOrNull { it.id == id } ?: ALL
     }
 }
 

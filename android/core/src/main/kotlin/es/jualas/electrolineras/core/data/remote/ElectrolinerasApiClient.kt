@@ -50,7 +50,7 @@ class ElectrolinerasApiClient(
         // /stations/nearby admite hasta 10 000 m; si no devuelve resultados en carretera/sierra,
         // hacemos fallback a /stations/nearest-live (hasta 50 km).
         val clampedRadius = radiusMeters.coerceIn(500, MAX_NEARBY_RADIUS_M)
-        val publicOpenOnly = !excludeParking && (maxKw == null || maxKw > 22.0)
+        val publicOpenOnly = publicOpenOnlyFor(minKw, maxKw, excludeParking)
         val url = baseUrl("/api/v1/stations/nearby").newBuilder()
             .addQueryParameter("lat", lat.format6())
             .addQueryParameter("lon", lon.format6())
@@ -91,7 +91,7 @@ class ElectrolinerasApiClient(
         excludeParking: Boolean,
         excludeRestrictedHours: Boolean,
     ): List<Station> {
-        val publicOpenOnly = !excludeParking && (maxKw == null || maxKw > 22.0)
+        val publicOpenOnly = publicOpenOnlyFor(minKw, maxKw, excludeParking)
         val url = baseUrl("/api/v1/stations/nearest-live").newBuilder()
             .addQueryParameter("lat", lat.format6())
             .addQueryParameter("lon", lon.format6())
@@ -125,7 +125,7 @@ class ElectrolinerasApiClient(
             bounds.east,
             bounds.north,
         )
-        val publicOpenOnly = !excludeParking && (maxKw == null || maxKw > 22.0)
+        val publicOpenOnly = publicOpenOnlyFor(minKw, maxKw, excludeParking)
         val url = baseUrl("/api/v1/stations").newBuilder()
             .addQueryParameter("format", "json")
             .addQueryParameter("bbox", bbox)
@@ -391,6 +391,13 @@ class ElectrolinerasApiClient(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val MAX_NEARBY_RADIUS_M = 10_000
         private const val MAX_LIVE_RADIUS_M = 100_000
+
+        /**
+         * Solo acceso público abierto para los filtros de carga rápida (≥50/100/150 kW).
+         * Sin filtro de potencia («Todos») o con los lentos (≤22 kW) se piden todos.
+         */
+        internal fun publicOpenOnlyFor(minKw: Double?, maxKw: Double?, excludeParking: Boolean): Boolean =
+            !excludeParking && minKw != null && (maxKw == null || maxKw > 22.0)
 
         fun create(
             baseUrlProvider: () -> String,
