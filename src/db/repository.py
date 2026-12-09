@@ -496,6 +496,7 @@ class StationRepository:
         limit: int = 500,
         offset: int = 0,
         order_by: str = "power",
+        spread_grid: int = 16,
     ) -> list[Station]:
         clauses, params = self._search_clauses(
             west=west,
@@ -510,17 +511,45 @@ class StationRepository:
             connector_types=connector_types,
         )
 
-        params.extend([limit, offset])
-        order_clause = "max_power_kw DESC, id" if order_by != "id" else "id"
-        rows = self.connection.execute(
-            f"""
-            SELECT * FROM station
-            WHERE {' AND '.join(clauses)}
-            ORDER BY {order_clause}
-            LIMIT ? OFFSET ?
-            """,
-            params,
-        ).fetchall()
+        where = " AND ".join(clauses)
+        bbox_known = None not in (west, south, east, north)
+        if order_by == "spread" and bbox_known:
+            # Reparto por zonas: se divide el bbox en una rejilla de grid x grid celdas
+            # y se ordena por turno dentro de cada celda (1.º de cada celda, luego el 2.º…).
+            # Así, con el mapa alejado, el límite no se llena con un solo país o fuente
+            # por el orden alfabético del id.
+            grid = max(1, spread_grid)
+            lon_step = max((east - west) / grid, 1e-9)  # type: ignore[operator]
+            lat_step = max((north - south) / grid, 1e-9)  # type: ignore[operator]
+            rows = self.connection.execute(
+                f"""
+                SELECT * FROM (
+                    SELECT station.*,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY
+                                MIN(?, MAX(0, CAST((lat - ?) / ? AS INTEGER))),
+                                MIN(?, MAX(0, CAST((lon - ?) / ? AS INTEGER)))
+                            ORDER BY max_power_kw DESC, id
+                        ) AS cell_rank
+                    FROM station
+                    WHERE {where}
+                )
+                ORDER BY cell_rank, max_power_kw DESC, id
+                LIMIT ? OFFSET ?
+                """,
+                [grid - 1, south, lat_step, grid - 1, west, lon_step, *params, limit, offset],
+            ).fetchall()
+        else:
+            order_clause = "max_power_kw DESC, id" if order_by != "id" else "id"
+            rows = self.connection.execute(
+                f"""
+                SELECT * FROM station
+                WHERE {where}
+                ORDER BY {order_clause}
+                LIMIT ? OFFSET ?
+                """,
+                [*params, limit, offset],
+            ).fetchall()
         station_ids = [row["id"] for row in rows]
         connectors_by_station = self._load_connectors(station_ids)
         return [_row_to_station(row, connectors_by_station[row["id"]]) for row in rows]

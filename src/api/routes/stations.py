@@ -274,7 +274,13 @@ def list_stations(
     countries = parse_country_list(country)
     parsed_bbox = parse_bbox(bbox)
     west, south, east, north = parsed_bbox or (None, None, None, None)
-    order_by = "id" if parsed_bbox is not None and format == "geojson" else "power"
+    if parsed_bbox is None:
+        order_by = "power"
+    elif format == "geojson":
+        order_by = "id"
+    else:
+        # Mapa de la app móvil: repartir el límite por toda la zona visible.
+        order_by = "spread"
     parsed_connector_types = expand_connector_types_for_sql(parse_connector_types(connector_types))
 
     stations, pagination = _search_stations_respecting_access_filters(

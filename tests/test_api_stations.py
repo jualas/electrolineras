@@ -299,3 +299,39 @@ def test_count_matching() -> None:
     )
     assert repo.count_matching(min_kw=100) == 1
     assert repo.count_matching(countries=["ES"]) == 2
+
+
+def test_list_stations_bbox_spreads_results_across_map() -> None:
+    """Con el mapa alejado y el límite lleno, no deben salir solo los ids es-* (bug PT)."""
+    repo = memory_repo()
+    spain = [
+        sample_station(f"es-dgt-{i:03d}", f"E{i}", "ES", 40.0 + i * 0.001, -3.7, 22.0)
+        for i in range(60)
+    ]
+    portugal = [
+        sample_station(f"pt-mobie-{i}", f"P{i}", "PT", 38.7 + i * 0.001, -9.1, 22.0)
+        for i in range(5)
+    ]
+    repo.upsert_stations(spain + portugal)
+
+    def override_repo():
+        yield repo
+
+    app.dependency_overrides[get_repository] = override_repo
+    try:
+        client = TestClient(app)
+        bbox = "bbox=-10,36,-2,44&max_kw=22"
+        plain = client.get(f"/api/v1/stations?{bbox}&limit=10").json()
+        filtered = client.get(
+            f"/api/v1/stations?{bbox}&limit=10&exclude_commercial=true"
+        ).json()
+        page2 = client.get(f"/api/v1/stations?{bbox}&limit=10&offset=10").json()
+    finally:
+        app.dependency_overrides.clear()
+
+    for payload in (plain, filtered):
+        countries = {station["country"] for station in payload["stations"]}
+        assert countries == {"ES", "PT"}
+        assert len(payload["stations"]) == 10
+    first_ids = {station["id"] for station in plain["stations"]}
+    assert first_ids.isdisjoint(station["id"] for station in page2["stations"])
