@@ -15,7 +15,7 @@ La **Ley 7/2021** exige que el Gobierno publique la información de puntos de re
 ### Feed XML verificado
 
 ```
-https://infocar.dgt.es/datex2/v3/miterd/EnergyInfrastructureTablePublication/electrolineras.xml
+https://nap.dgt.es/datex2/v3/miterd/EnergyInfrastructureTablePublication/electrolineras.xml
 ```
 
 Comprobado en junio 2026: responde HTTP 200, XML válido, `publicationTime` reciente.

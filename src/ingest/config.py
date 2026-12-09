@@ -11,7 +11,7 @@ class IngestSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     nap_es_url: str = (
-        "https://infocar.dgt.es/datex2/v3/miterd/"
+        "https://nap.dgt.es/datex2/v3/miterd/"
         "EnergyInfrastructureTablePublication/electrolineras.xml"
     )
     nap_pt_url: str = "https://pgm.mobie.pt/integration/nap/evChargingInfra"
